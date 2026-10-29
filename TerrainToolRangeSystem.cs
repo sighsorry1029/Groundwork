@@ -2298,7 +2298,7 @@ internal static class TerrainToolRangeSystem
         AimHeightLabelText = labelObject.AddComponent<TextMeshProUGUI>();
         AimHeightLabelText.font = source.font;
         AimHeightLabelText.fontSharedMaterial = source.fontSharedMaterial;
-        AimHeightLabelText.fontSize = 16f;
+        AimHeightLabelText.fontSize = 12f;
         AimHeightLabelText.alignment = TextAlignmentOptions.BottomLeft;
         AimHeightLabelText.color = new Color(1f, 0.95f, 0.78f, 0.96f);
         AimHeightLabelText.richText = false;

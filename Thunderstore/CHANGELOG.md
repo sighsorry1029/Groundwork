@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.21
+
+- Reduced the standing-height and Shift+Click guidance above the build panel from a fixed font size of 16 to 12 for a more compact display while using Level Ground or Paved Road.
+- Updated the package's BepInEx dependency to `5.4.2360`.
+
 ## 1.1.20
 
 - With the Path of Valheiman compatibility adapter active, PoV's **Wild sowing** setting now controls new planting from Groundwork's `cultivation.yml`. When enabled, YAML defines the recipes, material costs, biome restrictions and spacing. When disabled, those additional recipes are hidden and new placement is blocked; existing plantings retain their growth and removal behavior. Ordinary crops and saplings are unaffected.
