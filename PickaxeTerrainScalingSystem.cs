@@ -67,12 +67,8 @@ internal static class PickaxeTerrainScalingSystem
 
     private static TerrainScalingScope? Begin(GameObject? prefab, Character? character, ItemDrop.ItemData? weapon)
     {
-        if (prefab == null || !TryResolvePrimaryTerrainDig(character, weapon, _activeMeleeAttack))
-        {
-            return null;
-        }
-
-        if (!TryResolveTerrainDigScales(weapon!, out float radiusScale, out float depthScale, out TerrainDigRule rule))
+        if (prefab == null || !TryResolvePrimaryTerrainDigScales(character, weapon, _activeMeleeAttack,
+                out float radiusScale, out float depthScale, out TerrainDigRule rule))
         {
             return null;
         }
@@ -158,18 +154,14 @@ internal static class PickaxeTerrainScalingSystem
 
     internal static void UpdateInput(Player player)
     {
-        if (player == null || player != Player.m_localPlayer || !TryResolveEquippedPickaxeTerrainDig(player, out ItemDrop.ItemData? weapon))
+        if (player == null || player != Player.m_localPlayer ||
+            !TryResolveEquippedPickaxeTerrainDig(player, out ItemDrop.ItemData? weapon, out TerrainDigRule rule))
         {
             return;
         }
 
         float scroll = ZInput.GetMouseScrollWheel();
         if (Mathf.Abs(scroll) < 0.01f || !IsScaleModifierHeld())
-        {
-            return;
-        }
-
-        if (!TryGetTerrainDigRule(weapon!, out TerrainDigRule rule))
         {
             return;
         }
@@ -201,7 +193,7 @@ internal static class PickaxeTerrainScalingSystem
     {
         if (Player.m_localPlayer == null ||
             !IsScaleModifierHeld() ||
-            !TryResolveEquippedPickaxeTerrainDig(Player.m_localPlayer, out _))
+            !TryResolveEquippedPickaxeTerrainDig(Player.m_localPlayer, out _, out _))
         {
             return SuppressCameraZoomThisFrame;
         }
@@ -246,7 +238,8 @@ internal static class PickaxeTerrainScalingSystem
         }
 
         Player? player = Player.m_localPlayer;
-        if (player == null || !TryResolveEquippedPickaxeTerrainDig(player, out ItemDrop.ItemData? weapon))
+        if (player == null ||
+            !TryResolveEquippedPickaxeTerrainDig(player, out ItemDrop.ItemData? weapon, out TerrainDigRule rule))
         {
             HideDigHint();
             return;
@@ -258,7 +251,7 @@ internal static class PickaxeTerrainScalingSystem
             return;
         }
 
-        float scale = GetCurrentScale(weapon!);
+        float scale = GetCurrentScale(weapon!, rule);
         string shortcut = FormatShortcut(GroundworkToolsDomain.ToolWheelModifierHotkey);
         string keyText = shortcut.Length == 0
             ? GroundworkLocalization.Text("groundwork_state_unbound", "Unbound")
@@ -321,26 +314,11 @@ internal static class PickaxeTerrainScalingSystem
             : $"{tooltip}\n\n{terrainDigTooltip}";
     }
 
-    private static bool TryResolvePrimaryTerrainDig(Character? character, ItemDrop.ItemData? weapon, Attack? attack)
-    {
-        return character != null &&
-               weapon?.m_shared != null &&
-               weapon.m_shared.m_skillType == Skills.SkillType.Pickaxes &&
-               weapon.m_shared.m_spawnOnHitTerrain != null &&
-               TryGetTerrainDigRule(weapon, out _) &&
-               attack != null &&
-               !IsAlternateAttack(character, attack);
-    }
-
     private static bool TryResolveCostProfile(Character character, ItemDrop.ItemData weapon, Attack? attack, out TerrainCostProfile profile)
     {
         profile = default;
-        if (!TryResolvePrimaryTerrainDig(character, weapon, attack))
-        {
-            return false;
-        }
-
-        if (!TryResolveTerrainDigScales(weapon, out float radiusScale, out float depthScale, out TerrainDigRule rule))
+        if (!TryResolvePrimaryTerrainDigScales(character, weapon, attack,
+                out float radiusScale, out float depthScale, out TerrainDigRule rule))
         {
             return false;
         }
@@ -358,16 +336,20 @@ internal static class PickaxeTerrainScalingSystem
         return true;
     }
 
-    private static bool TryResolveTerrainDigScales(ItemDrop.ItemData weapon, out float radiusScale, out float depthScale, out TerrainDigRule rule)
+    private static bool TryResolvePrimaryTerrainDigScales(
+        Character? character, ItemDrop.ItemData? weapon, Attack? attack,
+        out float radiusScale, out float depthScale, out TerrainDigRule rule)
     {
+        rule = default;
         radiusScale = 1f;
         depthScale = 1f;
-        if (!TryGetTerrainDigRule(weapon, out rule))
+        if (character == null || !TryGetTerrainDigRule(weapon, out rule) ||
+            attack == null || IsAlternateAttack(character, attack))
         {
             return false;
         }
 
-        float scale = GetCurrentScale(weapon, rule);
+        float scale = GetCurrentScale(weapon!, rule);
         radiusScale = Mathf.Min(scale, rule.RadiusMaxScale);
         depthScale = Mathf.Min(scale, rule.DepthMaxScale);
         return true;
@@ -417,13 +399,6 @@ internal static class PickaxeTerrainScalingSystem
         return null;
     }
 
-    private static float GetCurrentScale(ItemDrop.ItemData weapon)
-    {
-        return TryGetTerrainDigRule(weapon, out TerrainDigRule rule)
-            ? GetCurrentScale(weapon, rule)
-            : 1f;
-    }
-
     private static float GetCurrentScale(ItemDrop.ItemData weapon, TerrainDigRule rule)
     {
         string prefabName = GetWeaponPrefabName(weapon);
@@ -452,10 +427,10 @@ internal static class PickaxeTerrainScalingSystem
         return weapon?.m_dropPrefab != null ? weapon.m_dropPrefab.name : "";
     }
 
-    private static bool TryResolveEquippedPickaxeTerrainDig(Player player, out ItemDrop.ItemData? weapon)
+    private static bool TryResolveEquippedPickaxeTerrainDig(Player player, out ItemDrop.ItemData? weapon, out TerrainDigRule rule)
     {
         weapon = GameAccess.RightItem(player);
-        return TryGetTerrainDigRule(weapon, out _);
+        return TryGetTerrainDigRule(weapon, out rule);
     }
 
     private static bool IsAlternateAttack(Character character, Attack attack)
