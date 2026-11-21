@@ -75,12 +75,7 @@ internal static class PickableRespawnHoverSystem
 
         PickedVisualSystem.Refresh(pickable);
         PickedPickableRespawnHoverProxy? proxy = FindHoverProxy(pickable);
-        bool shouldProvideProxy = ShouldProvideHoverProxy(pickable);
-        bool hasNaturalHoverCollider = shouldProvideProxy && HasActiveNaturalHoverCollider(pickable);
-        bool hasNaturalPollinationCollider = shouldProvideProxy && HasActiveNaturalPollinationCollider(pickable);
-        bool needsProxy = shouldProvideProxy &&
-                          (!hasNaturalHoverCollider || !hasNaturalPollinationCollider);
-        if (!needsProxy)
+        if (!ShouldProvideHoverProxy(pickable) || HasNaturalHoverAndPollination(pickable))
         {
             if (proxy != null)
             {
@@ -249,39 +244,21 @@ internal static class PickableRespawnHoverSystem
                FarmingSkillSystem.TryGetPickableRespawnTiming(pickable, out _);
     }
 
-    private static bool HasActiveNaturalHoverCollider(Pickable pickable)
+    private static bool HasNaturalHoverAndPollination(Pickable pickable)
     {
+        bool hasHover = false;
+        bool hasPollination = false;
         foreach (Collider collider in pickable.transform.root.GetComponentsInChildren<Collider>(includeInactive: false))
         {
-            if (!IsActiveNaturalCollider(collider, pickable) ||
-                !IsPlayerHoverLayer(collider.gameObject.layer))
+            if (!IsActiveNaturalCollider(collider, pickable))
             {
                 continue;
             }
 
-            GameObject hoverCandidate;
-            if (collider.GetComponent<Hoverable>() != null)
-            {
-                hoverCandidate = collider.gameObject;
-            }
-            else if (collider.attachedRigidbody != null)
-            {
-                hoverCandidate = collider.attachedRigidbody.gameObject;
-            }
-            else
-            {
-                hoverCandidate = collider.gameObject;
-            }
-
-            Hoverable? hoverable = hoverCandidate.GetComponentInParent<Hoverable>();
-            if (hoverable is Pickable hoverPickable && hoverPickable == pickable)
-            {
-                return true;
-            }
-
-            if (hoverable is Component hoverComponent &&
-                (hoverComponent.transform == pickable.transform ||
-                 hoverComponent.transform.IsChildOf(pickable.transform)))
+            int layer = collider.gameObject.layer;
+            hasHover = hasHover || (IsPlayerHoverLayer(layer) && ResolvesHoverToPickable(collider, pickable));
+            hasPollination = hasPollination || BeehivePollinationSystem.IsPollinationSearchLayer(layer);
+            if (hasHover && hasPollination)
             {
                 return true;
             }
@@ -290,18 +267,19 @@ internal static class PickableRespawnHoverSystem
         return false;
     }
 
-    private static bool HasActiveNaturalPollinationCollider(Pickable pickable)
+    private static bool ResolvesHoverToPickable(Collider collider, Pickable pickable)
     {
-        foreach (Collider collider in pickable.transform.root.GetComponentsInChildren<Collider>(includeInactive: false))
+        GameObject hoverCandidate = collider.gameObject;
+        if (collider.GetComponent<Hoverable>() == null && collider.attachedRigidbody != null)
         {
-            if (IsActiveNaturalCollider(collider, pickable) &&
-                BeehivePollinationSystem.IsPollinationSearchLayer(collider.gameObject.layer))
-            {
-                return true;
-            }
+            hoverCandidate = collider.attachedRigidbody.gameObject;
         }
 
-        return false;
+        Hoverable? hoverable = hoverCandidate.GetComponentInParent<Hoverable>();
+        return (hoverable is Pickable hoverPickable && hoverPickable == pickable) ||
+               (hoverable is Component hoverComponent &&
+                (hoverComponent.transform == pickable.transform ||
+                 hoverComponent.transform.IsChildOf(pickable.transform)));
     }
 
     private static bool IsActiveNaturalCollider(Collider? collider, Pickable pickable)
