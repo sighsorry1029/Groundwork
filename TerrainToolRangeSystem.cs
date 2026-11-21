@@ -1530,23 +1530,25 @@ internal static class TerrainToolRangeSystem
                 continue;
             }
 
-            Vector3 gridCenter = center;
             hash.Add(heightmap.GetInstanceID());
             hash.Add(Mathf.RoundToInt(heightmap.m_scale * 1000f));
-            if (usePaintGrid)
-            {
-                gridCenter.x -= 0.5f;
-                gridCenter.z -= 0.5f;
-                heightmap.WorldToVertexMask(gridCenter, out int paintCenterX, out int paintCenterY);
-                hash.Add(paintCenterX);
-                hash.Add(paintCenterY);
-            }
-            else
-            {
-                heightmap.WorldToVertex(gridCenter, out int centerX, out int centerY);
-                hash.Add(centerX);
-                hash.Add(centerY);
-            }
+            GetGridPreviewCenterVertex(heightmap, center, usePaintGrid, out int x, out int y);
+            hash.Add(x);
+            hash.Add(y);
+        }
+    }
+
+    private static void GetGridPreviewCenterVertex(Heightmap heightmap, Vector3 center, bool usePaintGrid, out int x, out int y)
+    {
+        if (usePaintGrid)
+        {
+            center.x -= 0.5f;
+            center.z -= 0.5f;
+            heightmap.WorldToVertexMask(center, out x, out y);
+        }
+        else
+        {
+            heightmap.WorldToVertex(center, out x, out y);
         }
     }
 
@@ -1675,19 +1677,9 @@ internal static class TerrainToolRangeSystem
                 continue;
             }
 
-            Vector3 gridCenter = center;
-            if (usePaintGrid)
-            {
-                gridCenter.x -= 0.5f;
-                gridCenter.z -= 0.5f;
-                heightmap.WorldToVertexMask(gridCenter, out int paintCenterX, out int paintCenterY);
-                AddCustomGridPreviewHeightmapMarkers(heightmap, paintCenterX, paintCenterY, radius, CustomRangePreviewShape.Circle, includeBoundary, color);
-            }
-            else
-            {
-                heightmap.WorldToVertex(gridCenter, out int centerX, out int centerY);
-                AddCustomGridPreviewHeightmapMarkers(heightmap, centerX, centerY, radius, shape, includeBoundary, color);
-            }
+            GetGridPreviewCenterVertex(heightmap, center, usePaintGrid, out int centerX, out int centerY);
+            AddCustomGridPreviewHeightmapMarkers(heightmap, centerX, centerY, radius,
+                usePaintGrid ? CustomRangePreviewShape.Circle : shape, includeBoundary, color);
 
             if (CustomGridPreviewVertices.Count / 4 >= CustomGridPreviewMaxMarkers)
             {
@@ -1945,29 +1937,13 @@ internal static class TerrainToolRangeSystem
                 continue;
             }
 
-            Vector3 gridCenter = center;
-            int operationCenterX;
-            int operationCenterY;
-            CustomRangePreviewShape operationShape;
-            if (usePaintGrid)
-            {
-                gridCenter.x -= 0.5f;
-                gridCenter.z -= 0.5f;
-                heightmap.WorldToVertexMask(gridCenter, out operationCenterX, out operationCenterY);
-                operationShape = CustomRangePreviewShape.Circle;
-            }
-            else
-            {
-                heightmap.WorldToVertex(gridCenter, out operationCenterX, out operationCenterY);
-                operationShape = shape;
-            }
-
+            GetGridPreviewCenterVertex(heightmap, center, usePaintGrid, out int centerX, out int centerY);
             found |= AccumulateAffectedGridPreviewBounds(
                 heightmap,
-                operationCenterX,
-                operationCenterY,
+                centerX,
+                centerY,
                 radius,
-                operationShape,
+                usePaintGrid ? CustomRangePreviewShape.Circle : shape,
                 includeBoundary,
                 yOffset,
                 ref remainingTraversalBudget,
