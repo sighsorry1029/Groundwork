@@ -82,8 +82,12 @@ public static class CompatibilityProbe
             Assert(ReferenceEquals(read(original, framed), original) && framed.GetPos() == framed.Size(), "Extension after vanilla packet prefix");
             VerifyGridPlacementSnapshot(mod);
             HarvestSkillProbe.Run(mod, Assert);
+            SeedItemProbe.Run(mod, Assert);
+            PlantationsSeedProbe.Run(mod, Assert);
+            VerifySeedRecipes(mod);
             VerifyPlantEverythingCompatibility(mod);
             PathOfValheimanProbe.Run(mod, Assert);
+            CraftFromProbe.Run(mod, Assert);
             System.Console.WriteLine(_checks + " original-DLL / actual Unity Mono managed checks passed.");
             System.Console.WriteLine("No Unity scene, socket, world, or plugin Awake was executed.");
             return 0;
@@ -93,6 +97,65 @@ public static class CompatibilityProbe
             System.Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+    private static void VerifySeedRecipes(Assembly mod)
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var seeds = mod.GetType("Groundwork.CultivationSeedSystem", true);
+        Assert(seeds.GetField("DropItem", flags).GetValue(null) != null,
+            "Original private Pickable.Drop(GameObject,int,int) is callable through the cached delegate");
+        var excluded = seeds.GetMethod("IsRoyalJelly", flags);
+        Assert((bool)excluded.Invoke(null, new object[] { "SomeMod_Loot", "RoyalJelly" }) &&
+               (bool)excluded.Invoke(null, new object[] { "Pickable_RoyalJelly", null }) &&
+               !(bool)excluded.Invoke(null, new object[] { "LingonberryBush", "Lingonberry" }),
+            "Royal jelly is excluded by harvest item and target prefab without excluding ordinary berries");
+        var chance = seeds.GetMethod("Chance", flags);
+        Assert(Math.Abs((float)chance.Invoke(null, new object[] { 0.06f, 50f, 2f }) - 0.09f) < 0.00001f &&
+               (float)chance.Invoke(null, new object[] { 0.75f, 100f, 2f }) == 1f &&
+               (float)chance.Invoke(null, new object[] { 0f, 100f, 2f }) == 0f,
+            "Farming scales the chance once, preserves disabled origins and caps it at one");
+        var growth = mod.GetType("Groundwork.GrowthOverrideSystem", true);
+        var read = growth.GetMethod("TryParseAndNormalizeFiles", flags);
+        string template = (string)mod.GetType("Groundwork.CultivationSystem").GetMethod("DefaultTemplate", flags).Invoke(null, null);
+        object[] files = { "[]", "[]", template, null, null };
+        Assert((bool)read.Invoke(null, files), "Generated seed recipes parse through the host YAML reader: " + files[4]);
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        string canonical = (string)files[3].GetType().GetProperty("Yaml", instance).GetValue(files[3]);
+        object[] wire = { canonical, null, null };
+        Assert((bool)growth.GetMethod("TryParseAndNormalizeSyncedDocument", flags).Invoke(null, wire),
+            "Generated seed recipes round-trip through the multiplayer YAML reader");
+        IList entries = (IList)wire[1].GetType().GetProperty("Cultivation", instance).GetValue(wire[1]);
+        var resources = mod.GetManifestResourceNames();
+        var plants = entries.Cast<object>().Select(entry => (string)entry.GetType().GetProperty("Prefab").GetValue(entry));
+        foreach (string plant in plants.Concat(new[] { "Pickable_Mushroom_blue" }))
+            Assert(resources.Contains("Groundwork.CultivationIcons." + plant + ".png"),
+                "Merged DLL contains the cultivation piece icon for " + plant);
+        Assert(entries.Count == 10 && entries.Cast<object>().All(entry => {
+            object seed = entry.GetType().GetProperty("SeedDrop").GetValue(entry);
+            string id = (string)seed.GetType().GetProperty("Item").GetValue(seed);
+            return ((string[])entry.GetType().GetProperty("Resources").GetValue(entry)).Contains(id + ", 1");
+        }), "All ten standalone recipes explicitly consume their corresponding seed");
+        string blueExample = string.Join("\n", template.Split('\n')
+            .SkipWhile(line => !line.StartsWith("# - prefab: Pickable_Mushroom_blue", StringComparison.Ordinal))
+            .TakeWhile(line => line.StartsWith("# ", StringComparison.Ordinal))
+            .Select(line => line.Substring(2)));
+        object[] optIn = { "[]", "[]", blueExample, null, null };
+        Assert((bool)read.Invoke(null, optIn), "The uncommented blue mushroom example parses through the host YAML reader");
+        object blue = ((IList)optIn[3].GetType().GetProperty("Cultivation", instance).GetValue(optIn[3])).Cast<object>().Single();
+        object blueDrop = blue.GetType().GetProperty("SeedDrop").GetValue(blue);
+        Assert((string)blue.GetType().GetProperty("Prefab").GetValue(blue) == "Pickable_Mushroom_blue" &&
+               (string)blueDrop.GetType().GetProperty("Item").GetValue(blueDrop) == "GW_SporeBlueMushroom" &&
+               ((string[])blue.GetType().GetProperty("Resources").GetValue(blue)).SequenceEqual(new[] { "GW_SporeBlueMushroom, 1", "MushroomBlue, 5" }),
+            "Opting in gives the blue mushroom its own spore drop and preserves the five-mushroom planting cost");
+        object[] bad = { "[]", "[]", "- prefab: Test\n  seedDrop: { item: TestSeed, wildChance: 1.01 }", null, null };
+        Assert(!(bool)read.Invoke(null, bad), "Invalid seed probability rejects the proposed configuration");
+        object[] old = { "[]", "[]", "- prefab: Existing\n  resources: ['PT_SeedRaspberry, 1']", null, null };
+        Assert((bool)read.Invoke(null, old), "Existing custom seed recipes still parse");
+        object entryWithoutSeed = ((IList)old[3].GetType().GetProperty("Cultivation", instance).GetValue(old[3]))[0];
+        Assert(entryWithoutSeed.GetType().GetProperty("SeedDrop").GetValue(entryWithoutSeed) == null &&
+               ((string[])entryWithoutSeed.GetType().GetProperty("Resources").GetValue(entryWithoutSeed)).Single() == "PT_SeedRaspberry, 1",
+            "Old server files keep their original ingredient and do not claim another mod's seed roll");
     }
 
     private static void VerifyPlantEverythingCompatibility(Assembly mod)

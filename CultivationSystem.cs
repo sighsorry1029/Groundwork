@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 
 namespace Groundwork;
 
-// Cultivator placement only. Respawn and Farming remain in pickables.yml.
+// Cultivator recipes and their optional harvest seed. Respawn overrides remain in pickables.yml.
 internal static class CultivationSystem
 {
     private const string PieceDescription = "$groundwork_cultivation_description";
@@ -39,6 +39,7 @@ internal static class CultivationSystem
         public bool CultivatedGroundOnly { get; set; } = true;
         public float Spacing { get; set; } = 1f;
         public PlantBiomeList? Biomes { get; set; }
+        public CultivationSeedSystem.SeedRule? SeedDrop { get; set; }
     }
 
     internal static List<Entry> NormalizeEntries(IEnumerable<Entry> entries)
@@ -68,7 +69,8 @@ internal static class CultivationSystem
                 Prefab = prefab,
                 CultivatedGroundOnly = entry.CultivatedGroundOnly,
                 Spacing = entry.Spacing,
-                Biomes = GrowthOverrideSystem.NormalizeBiomeList(entry.Biomes, prefab)
+                Biomes = GrowthOverrideSystem.NormalizeBiomeList(entry.Biomes, prefab),
+                SeedDrop = entry.SeedDrop?.Normalize(prefab)
             };
             if (!IsFinitePositive(entry.Spacing) || entry.Spacing > 100f)
             {
@@ -107,6 +109,7 @@ internal static class CultivationSystem
     internal static void ApplyNormalizedRules(IReadOnlyList<Entry> entries)
     {
         Rules.Clear();
+        CultivationSeedSystem.ClearRules();
         if (PlantEverythingCompatSystem.IsActive)
         {
             return;
@@ -329,7 +332,9 @@ internal static class CultivationSystem
 
     internal static void Shutdown()
     {
+        CultivationSeedSystem.ClearRules();
         RestoreRegistrations(preservePlanted: false);
+        CultivationPieceIcons.Shutdown();
         Rules.Clear();
         ReportedWarnings.Clear();
         NaturalRemovalTargets.Clear();
@@ -342,6 +347,7 @@ internal static class CultivationSystem
 
     private static void SynchronizeRegistrations()
     {
+        CultivationSeedSystem.ClearRules();
         if (_scene == null || _objectDb == null)
         {
             return;
@@ -392,6 +398,12 @@ internal static class CultivationSystem
                 RemoveRegistration(rule.Prefab);
                 Warn(rule.Prefab, ex.GetBaseException().Message);
             }
+        }
+
+        foreach (Entry entry in Rules.Values)
+        {
+            if (entry.SeedDrop == null || (entry.Plantable == true && !Registrations.ContainsKey(entry.Prefab))) continue;
+            CultivationSeedSystem.Register(entry, FindPrefab(entry.Prefab), _objectDb, _scene);
         }
 
         NaturalRemovalTargets.Clear();
@@ -582,7 +594,7 @@ internal static class CultivationSystem
         ItemDrop? drop = pickable.m_itemPrefab != null ? pickable.m_itemPrefab.GetComponent<ItemDrop>() : null;
         piece.m_name = PickableRespawnHoverSystem.GetSafeHoverName(pickable);
         piece.m_description = PieceDescription;
-        piece.m_icon = drop?.m_itemData?.GetIcon();
+        piece.m_icon = CultivationPieceIcons.Get(PrefabName(pickable)) ?? drop?.m_itemData?.GetIcon();
         piece.m_category = Piece.PieceCategory.Misc;
         piece.m_enabled = true;
         piece.m_groundPiece = true;
@@ -606,7 +618,9 @@ internal static class CultivationSystem
         foreach (string tuple in rule.Resources)
         {
             ParseResource(tuple, rule.Prefab, out string name, out int amount);
-            ItemDrop? item = FindItem(_objectDb!, name);
+            ItemDrop? item = GroundworkSeedItems.IsBuiltIn(name)
+                ? GroundworkSeedItems.Resolve(name, _objectDb, _scene)?.GetComponent<ItemDrop>()
+                : FindItem(_objectDb!, name);
             if (item == null)
             {
                 Warn(rule.Prefab, $"resource item '{name}' was not found");
@@ -843,16 +857,21 @@ internal static class CultivationSystem
         }
     }
 
-    internal static string DefaultTemplate() => @"# Edit on the server (single-player: edit locally).
+    private static string DefaultSeedRecipe(string plant, string item) =>
+        $"  seedDrop: {{ item: {item}, wildChance: 0.06, plantedChance: 0.01 }}\n  resources:\n" +
+        PlantationsSeedCompat.DefaultSeedCost(plant, item);
+
+    internal static string DefaultTemplate() => $@"# Edit on the server (single-player: edit locally).
 # Costs are per planted instance; new plantings start empty and must regenerate.
 # Uprooting gives no materials or harvest.
 # Respawn times and Farming settings: pickables.yml.
+# Seed chances are per successful harvest, before the harvester's Farming multiplier.
+# Omit seedDrop to keep other mods' normal rewards. Royal jelly is excluded.
 # Use [] to disable all recipes; existing plantings and fixed visuals remain.
 
 - prefab: RaspberryBush
   plantable: true # Optional when resources exist. Set false to hide only this planting recipe.
-  resources:
-    - Raspberry, 30 # Item prefab, consumed amount.
+{DefaultSeedRecipe("RaspberryBush", "GW_SeedRaspberry")}    - Raspberry, 30 # Item prefab, consumed amount.
     - Resin, 15
   cultivatedGroundOnly: true # Default true when omitted; require cultivated terrain at placement time.
   spacing: 2 # Default 1 when omitted; centre-to-centre metres, also used by grid and mass planting.
@@ -863,24 +882,21 @@ internal static class CultivationSystem
 
 - prefab: BlueberryBush
   plantable: true
-  resources:
-    - Blueberries, 30
+{DefaultSeedRecipe("BlueberryBush", "GW_SeedBlueberry")}    - Blueberries, 30
     - Pukeberries, 5
   cultivatedGroundOnly: true
   spacing: 2
 
 - prefab: CloudberryBush
   plantable: true
-  resources:
-    - Cloudberry, 30
+{DefaultSeedRecipe("CloudberryBush", "GW_SeedCloudberry")}    - Cloudberry, 30
     - RottenMeat, 15
   cultivatedGroundOnly: true
   spacing: 2
 
 - prefab: LingonberryBush
   plantable: true
-  resources:
-    - Lingonberry, 30
+{DefaultSeedRecipe("LingonberryBush", "GW_SeedLingonberry")}    - Lingonberry, 30
     - RottenMeat, 15
   cultivatedGroundOnly: false
   spacing: 2
@@ -888,48 +904,42 @@ internal static class CultivationSystem
 
 - prefab: Pickable_Dandelion
   plantable: true
-  resources:
-    - Dandelion, 30
+{DefaultSeedRecipe("Pickable_Dandelion", "GW_SeedDandelion")}    - Dandelion, 30
     - Resin, 15
   cultivatedGroundOnly: true
   spacing: 1
 
 - prefab: Pickable_Mushroom
   plantable: true
-  resources:
-    - Mushroom, 30
+{DefaultSeedRecipe("Pickable_Mushroom", "GW_SporeMushroom")}    - Mushroom, 30
     - Resin, 15
   cultivatedGroundOnly: true
   spacing: 1
 
 - prefab: Pickable_Mushroom_yellow
   plantable: true
-  resources:
-    - MushroomYellow, 20
+{DefaultSeedRecipe("Pickable_Mushroom_yellow", "GW_SporeYellowMushroom")}    - MushroomYellow, 20
     - Pukeberries, 5
   cultivatedGroundOnly: true
   spacing: 1
 
 - prefab: Pickable_Thistle
   plantable: true
-  resources:
-    - Thistle, 20
+{DefaultSeedRecipe("Pickable_Thistle", "GW_SeedThistle")}    - Thistle, 20
     - Pukeberries, 5
   cultivatedGroundOnly: true
   spacing: 1
 
 - prefab: Pickable_SmokePuff
   plantable: true
-  resources:
-    - MushroomSmokePuff, 20
+{DefaultSeedRecipe("Pickable_SmokePuff", "GW_SporeSmokePuff")}    - MushroomSmokePuff, 20
     - RottenMeat, 10
   cultivatedGroundOnly: true
   spacing: 1
 
 - prefab: Pickable_Fiddlehead
   plantable: true
-  resources:
-    - Fiddleheadfern, 20
+{DefaultSeedRecipe("Pickable_Fiddlehead", "GW_SporeFiddlehead")}    - Fiddleheadfern, 20
     - RottenMeat, 10
   cultivatedGroundOnly: true
   spacing: 1
@@ -937,7 +947,7 @@ internal static class CultivationSystem
 # Optional blue mushroom (not normally available as a vanilla resource; no generated cut remnant):
 # - prefab: Pickable_Mushroom_blue
 #   plantable: true
-#   resources: [""MushroomBlue, 5""]
+# {DefaultSeedRecipe("Pickable_Mushroom_blue", "GW_SporeBlueMushroom").Replace("\n", "\n# ")}    - MushroomBlue, 5
 #   cultivatedGroundOnly: true
 #   spacing: 1
 ";

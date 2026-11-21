@@ -4,7 +4,7 @@
 
 Groundwork detects Path of Valheiman (PoV) as an optional dependency. It checks the required callback signatures and IL patterns before installing its compatibility hooks. A version number alone neither rejects the adapter nor produces a warning. A failed check still logs the reason, including the callback when applicable, and cancels the installation, removing hooks installed during that attempt.
 
-The cultivation integration and seed list below were checked against the supplied PoV **5.1.0** DLL. Matching code structure does not establish that every future version behaves identically. No PoV DLL is bundled with Groundwork. Use the same mod combination and versions on the server and clients.
+The cultivation integration was originally checked with PoV **5.1.0**. The Cuttings reward and updated seed list below were also checked against **6.0.14**. Use the same mod combination and versions on the server and clients.
 
 ## Wild sowing and YAML planting
 
@@ -25,9 +25,11 @@ If **PlantEverything** is installed, Groundwork's existing PlantEverything hando
 
 ## Optional PoV seed ingredients
 
-**Groundwork never adds, replaces or removes seed ingredients automatically.** Edit `resources` explicitly if you want a seed cost. Existing YAML is not rewritten when PoV is installed, removed or updated.
+On a species with a Groundwork `seedDrop` entry, Cuttings unlocks a chance for that entry's item. One accepted harvest rolls once, using its YAML chances and the harvester's effective Farming level. At frozen Farming 0 the base chance still applies. A zero PoV Cuttings chance disables the reward. On an unsupported Cuttings contract or a species without a Groundwork claim, PoV keeps its usual seed behavior. Wild sowing controls new planting separately.
 
-These are PoV 5.1.0's seed mappings. The first column is the harvested **item prefab**, not the `prefab` to plant in `cultivation.yml`.
+New default recipes contain an explicit seed ingredient. Existing YAML is not rewritten when PoV is installed, removed or updated. If your recipe uses a PoV seed, leave `seedDrop` out to keep the native Cuttings drop, or change both the reward and the ingredient together. Existing inventory items keep their prefab IDs.
+
+These are PoV's fallback seed mappings by harvested **item prefab**. PoV may select a registered seedling's ingredient first, including from another mod. The first twelve entries also exist in 5.1.0.
 
 | Harvested item prefab | PoV ingredient prefab |
 | --- | --- |
@@ -43,10 +45,12 @@ These are PoV 5.1.0's seed mappings. The first column is the harvested **item pr
 | `Thistle` | `PT_SeedThistle` |
 | `Dandelion` | `PT_SeedDandelion` |
 | `Vineberry` | `PT_SeedVineberry` |
+| `Lingonberry` | `PT_SeedLingonberry` (6.0.14) |
+| `Fiddleheadfern` | `PT_SporeFiddlehead` (6.0.14) |
 
 This ingredient list does not make every corresponding plant eligible for Groundwork cultivation. Its normal requirement still applies: a supported networked Pickable with a repeating native respawn timer. Ordinary `Plant` crops and saplings are not registered through `cultivation.yml`.
 
-PoV 5.1.0 has **no seed mapping for Lingonberry or Fiddlehead fern**. Do not invent a seed ID for them. Keep or customize their YAML costs directly. Their new planting uses Groundwork's rules rather than PoV's fallback recipe costing one harvested item.
+PoV 5.1.0 has no seed mapping for Lingonberry or Fiddlehead fern. In that version you can use Groundwork's seed items or keep the existing material costs.
 
 ### Example: add a seed to a blueberry recipe
 

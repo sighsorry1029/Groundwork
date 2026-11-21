@@ -48,6 +48,22 @@ internal static class HarvestSkillProbe
                 "Original game RPC deserializer retains sender and vanilla arguments with appended snapshot");
         }
 
+        int seedMarker = (int)sync.GetField("SeedMarker", HiddenStatic).GetRawConstantValue();
+        int cuttingsMarker = (int)sync.GetField("CuttingsMarker", HiddenStatic).GetRawConstantValue();
+        foreach (int suffix in new[] { 0, 1, 2, 3, 4 })
+        {
+            var pkg = packet(4, 36f);
+            pkg.SetPos(pkg.Size());
+            if (suffix > 0) pkg.Write(suffix == 4 ? cuttingsMarker : suffix == 3 ? 77 : seedMarker);
+            if (suffix > 1) pkg.Write(8123);
+            pkg.SetPos(0);
+            object[] args = { pkg, 4, null, false };
+            check((bool)read.Invoke(null, args) && pkg.GetPos() == 0 &&
+                (int)args[2].GetType().GetField("RequestedSeed", HiddenInstance).GetValue(args[2]) == (suffix == 2 || suffix == 4 ? 8123 : 0) &&
+                (bool)args[2].GetType().GetField("FromCuttings", HiddenInstance).GetValue(args[2]) == (suffix == 4),
+                "Only a complete recognized pick suffix requests a seed; other packets preserve ordinary harvesting: " + suffix);
+        }
+
         foreach (float level in new[] { 0f, 1f, 100f })
         {
             object[] args = { packet(4, level), 4, null, false };

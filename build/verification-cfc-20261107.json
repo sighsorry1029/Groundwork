@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-07",
+  "game": "Valheim 1.0.21 Windows x64, original non-publicized game assemblies",
+  "bepInExRuntime": "5.4.23.6",
+  "bepInExPackage": "5.4.2360",
+  "build": "dotnet build Groundwork.sln -c Debug -p:DeployToGame=true",
+  "buildResult": "0 warnings, 0 errors; final merged plugin copied by MSBuild; source and game plugin SHA-256 match",
+  "groundworkSha256": "A4696599B9E8E12F60E14F64B45F678B750C011F6C131CC79C33C67B1B5DBEF4",
+  "groundworkNativeTestsSha256": "9626CB231C5BF9BF80F209A7F99EA4067D682D3710791C8F8298E48244E6B418",
+  "craftFromContainerSha256": "C4B6C0FCE18740E2042657589FBF5FCA41956DCC4B936BB88B80C6B70BCB0975",
+  "craftFromContainerTestsSha256": "A2EAE97504C1B377599F6F75AAE3AA544508B3137A56059038DAE540A3D0492A",
+  "fineDiningSha256": "E835A07133168D3F37C1CF04C86552C939D87EE9FF6BEF3AED4E399D3C900A5C",
+  "managedChecks": {
+    "command": "build/TestCompatibility.ps1",
+    "passed": 133,
+    "log": "C:/Users/blizz/AppData/Local/Temp/Groundwork-Mono-9727a3a47f024a3fa97cea05210c5c3d/stdout.txt",
+    "scope": "Original game DLLs in the original Unity Mono runtime, without a Unity scene. Includes optional API signature/semantic-version binding, unsupported/partial contracts, per-crop receipt and exception boundaries, original IL transformation and unsupported IL rejection."
+  },
+  "staticChecks": {
+    "command": "build/VerifyCompatibility.ps1",
+    "directGameAndUnityReferences": 794,
+    "harmonyTargets": 76,
+    "result": "passed against original installed client game assemblies"
+  },
+  "nativeRun": {
+    "id": "20261107-123917",
+    "runtime": "C:/Users/blizz/AppData/Local/Temp/cfc-native-1811a1283c5f4280bbf426b5f45694b2",
+    "bepInExLog": "C:/Users/blizz/AppData/Local/Temp/cfc-native-1811a1283c5f4280bbf426b5f45694b2/verification-production-20261107/logs/bepinex-20261107-123917.log",
+    "unityLog": "C:/Users/blizz/AppData/Local/Temp/cfc-native-1811a1283c5f4280bbf426b5f45694b2/verification-production-20261107/logs/unity-20261107-123917.log",
+    "result": "all suites passed; isolated process stopped and logs archived",
+    "cfcRegressionGroups": 14,
+    "cfcProductionGroupsWithFineDining": 13,
+    "cfcOwnership": "passed real localhost TCP owner races and native ZDO payload/late-grant barriers",
+    "cfcMaterialApiGroups": 17,
+    "groundworkGroups": [
+      "OriginalPlacePieceCommitsExactCreatedPlants",
+      "SecondFailureRetainsFirstPlantAndPayment",
+      "ExceptionAfterReceiptRetainsPlantAndPayment",
+      "CancelBeforeSecondUnitRetainsFirstOnly",
+      "CancelWhileAwaitingOwnerCreatesNoPlant"
+    ],
+    "groundworkDetails": "Groundwork's actual plugin Awake and both optional Harmony hooks, original Player.PlacePiece and real Beech_Sapling network instances, bag/chest payment, exact creation receipts and cheated ZDO provenance before receipt were executed.",
+    "fixtureLimits": "No real client login or user input/UI simulation. The dedicated server has no client PlatformManager.DistributionPlatform, so a test-only getter postfix supplies a synthetic local identity only during fixture PlacePiece calls. Original Instantiate, creator writes, IPlaced callbacks and effects remain intact. Zone streaming is paused only during each synthetic fixture and restored afterward. The pending-owner case controls observed capability/owner state; the separate CFC ownership suite uses actual localhost TCP packets. Groundwork target selection and non-material costs were source-reviewed, not driven through a client input session."
+  },
+  "release": "No Release build, version change, package ZIP or publication performed."
+}

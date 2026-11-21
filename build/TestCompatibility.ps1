@@ -4,7 +4,8 @@ param(
     [string] $ModDll = "$PSScriptRoot\..\bin\Debug\Groundwork.dll",
     [string] $PlantEverythingDll = '',
     [string] $PathOfValheimanDll = '',
-    [string] $JotunnDll = ''
+    [string] $JotunnDll = '',
+    [string] $PlantationsDll = ''
 )
 $ErrorActionPreference = 'Stop'
 $managed = if ($GameManaged) { $GameManaged } else { Join-Path $GamePath 'valheim_Data\Managed' }
@@ -25,7 +26,7 @@ if ($LASTEXITCODE) { throw 'Mono host compilation failed.' }
 $gameReferences = @('assembly_valheim.dll','assembly_utils.dll','UnityEngine.CoreModule.dll','netstandard.dll') | ForEach-Object { '/reference:' + (Join-Path $managed $_) }
 $harmonyReference = '/reference:' + (Join-Path $core '0Harmony.dll')
 $bepInExReference = '/reference:' + (Join-Path $core 'BepInEx.dll')
-& dotnet $compiler /nologo /noconfig /nostdlib+ /langversion:latest @references @gameReferences $harmonyReference $bepInExReference /target:library "/out:$probe" "$PSScriptRoot/CompatibilityProbe.cs" "$PSScriptRoot/HarvestSkillProbe.cs" "$PSScriptRoot/PathOfValheimanProbe.cs"
+& dotnet $compiler /nologo /noconfig /nostdlib+ /langversion:latest @references @gameReferences $harmonyReference $bepInExReference /target:library "/out:$probe" "$PSScriptRoot/CompatibilityProbe.cs" "$PSScriptRoot/HarvestSkillProbe.cs" "$PSScriptRoot/PathOfValheimanProbe.cs" "$PSScriptRoot/CraftFromProbe.cs" "$PSScriptRoot/PlantationsSeedProbe.cs" "$PSScriptRoot/SeedItemProbe.cs"
 if ($LASTEXITCODE) { throw 'Mono probe compilation failed.' }
 $isolatedMod = Join-Path $directory 'Groundwork.dll'
 Copy-Item -LiteralPath $ModDll -Destination $isolatedMod
@@ -37,6 +38,9 @@ if ($PathOfValheimanDll) {
 }
 if ($JotunnDll) {
     Copy-Item -LiteralPath $JotunnDll -Destination (Join-Path $directory 'Jotunn.dll')
+}
+if ($PlantationsDll) {
+    Copy-Item -LiteralPath $PlantationsDll -Destination (Join-Path $directory 'Plantations.dll')
 }
 # Only this disposable test folder receives dependencies. Never copy them into the game.
 Get-ChildItem -LiteralPath $core -Filter *.dll | Copy-Item -Destination $directory

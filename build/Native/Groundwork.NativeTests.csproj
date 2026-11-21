@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
+    <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
+    <CfcDll Condition="'$(CfcDll)' == ''">$(MSBuildThisFileDirectory)..\..\..\craftfromcontainer\bin\Debug\net48\CraftFrom.dll</CfcDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="CraftFrom"><HintPath>$(CfcDll)</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(GamePath)\BepInEx\core\BepInEx.dll;$(GamePath)\BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\Splatform.dll;$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

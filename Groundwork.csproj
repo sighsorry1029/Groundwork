@@ -472,6 +472,10 @@
     <Compile Include="Groundwork\AssemblyInfo.cs" />
     <Compile Include="GrowthOverrideSystem.cs" />
     <Compile Include="CultivationSystem.cs" />
+    <Compile Include="CultivationPieceIcons.cs" />
+    <Compile Include="CultivationSeedSystem.cs" />
+    <Compile Include="GroundworkSeedItems.cs" />
+    <Compile Include="PlantationsSeedCompat.cs" />
     <Compile Include="PickedVisualSystem.cs" />
     <Compile Include="GrowthReferenceOwnership.cs" />
     <Compile Include="FarmingSkillSystem.cs" />
@@ -486,6 +490,7 @@
     <Compile Include="ScytheToolCompatSystem.cs" />
     <Compile Include="PickableRespawnHoverSystem.cs" />
     <Compile Include="MassPlantingSystem.cs" />
+    <Compile Include="CraftFromCompatSystem.cs" />
     <Compile Include="TerrainToolRangeSystem.cs" />
     <Compile Include="TerrainOperationSync.cs" />
     <Compile Include="TerrainDigFloatingTextSystem.cs" />
@@ -504,8 +509,17 @@
     <EmbeddedResource Include="Resources\Defaults\Groundwork.yml">
       <LogicalName>Groundwork.Resources.Defaults.Groundwork.yml</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources\Seeds\*.mesh;Resources\Seeds\*.png">
+      <LogicalName>Groundwork.Seeds.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\CultivationIcons\*.png">
+      <LogicalName>Groundwork.CultivationIcons.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="translations\English.yml">
       <LogicalName>Groundwork.translations.English.yml</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="translations\German.yml">
+      <LogicalName>Groundwork.translations.German.yml</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="translations\Korean.yml">
       <LogicalName>Groundwork.translations.Korean.yml</LogicalName>

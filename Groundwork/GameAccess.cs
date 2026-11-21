@@ -20,6 +20,8 @@ internal static class GameAccess
     internal static readonly AccessTools.FieldRef<Player, Player.PlacementStatus> PlacementStatus = AccessTools.FieldRefAccess<Player, Player.PlacementStatus>("m_placementStatus");
     internal static readonly AccessTools.FieldRef<Player, GameObject> PlacementGhost = AccessTools.FieldRefAccess<Player, GameObject>("m_placementGhost");
     internal static readonly AccessTools.FieldRef<Player, int> InteractMask = AccessTools.FieldRefAccess<Player, int>("m_interactMask");
+    internal static readonly AccessTools.FieldRef<Player, float> LastToolUseTime = AccessTools.FieldRefAccess<Player, float>("m_lastToolUseTime");
+    internal static readonly AccessTools.FieldRef<Player, int> BuildRemoveDebt = AccessTools.FieldRefAccess<Player, int>("m_buildRemoveDebt");
     internal static readonly AccessTools.FieldRef<Plant, int> PlantSeed = AccessTools.FieldRefAccess<Plant, int>("m_seed");
     internal static readonly AccessTools.FieldRef<Heightmap, List<float>> Heights = AccessTools.FieldRefAccess<Heightmap, List<float>>("m_heights");
     internal static readonly AccessTools.FieldRef<ZNetScene, Dictionary<int, GameObject>> NamedPrefabs = AccessTools.FieldRefAccess<ZNetScene, Dictionary<int, GameObject>>("m_namedPrefabs");
@@ -41,4 +43,6 @@ internal static class GameAccess
     internal static readonly Func<Plant, double> TimeSincePlanted = AccessTools.MethodDelegate<Func<Plant, double>>(AccessTools.DeclaredMethod(typeof(Plant), "TimeSincePlanted", Type.EmptyTypes));
     internal static readonly Func<Heightmap, int, int, Vector3> CalcVertex = AccessTools.MethodDelegate<Func<Heightmap, int, int, Vector3>>(AccessTools.DeclaredMethod(typeof(Heightmap), "CalcVertex", new[] { typeof(int), typeof(int) }));
     internal static readonly Func<Player, Recipe, bool, int, int, bool> HaveRequirementItems = AccessTools.MethodDelegate<Func<Player, Recipe, bool, int, int, bool>>(AccessTools.DeclaredMethod(typeof(Player), "HaveRequirementItems", new[] { typeof(Recipe), typeof(bool), typeof(int), typeof(int) }));
+    internal static readonly Action<ZDO, bool> SetCheated = AccessTools.MethodDelegate<Action<ZDO, bool>>(
+        AccessTools.DeclaredMethod(typeof(Player).Assembly.GetType("CheatUtils", true), "SetCheated", new[] { typeof(ZDO), typeof(bool) }));
 }

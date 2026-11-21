@@ -16,10 +16,13 @@ internal static class PathOfValheimanCompatSystem
 {
     internal const string PluginGuid = "treextr.pathofvalheiman";
     private static readonly int RespawnRateKey = "Groundwork_PoVRespawnRate".GetStableHashCode();
+    internal static bool IsPresent { get; private set; }
+    private static Action<string>? _seedWarning;
     internal static bool IsActive { get; private set; }
     internal static Player? ReplantPlayer { get; private set; }
     private static Func<bool>? _massPlantAllowed;
     private static Func<string, bool>? _hasPovStat;
+    private static Func<string, float>? _povTunable;
     private static ConfigEntry<bool>? _wildSowingEnabled;
     private static Func<float>? _pickupRadius;
     private static AccessTools.FieldRef<bool>? _massPicking;
@@ -38,9 +41,11 @@ internal static class PathOfValheimanCompatSystem
     internal static bool TryInstall(Harmony harmony, Assembly assembly, System.Version version,
         Action<string> logInfo, Action<string> logWarning)
     {
+        IsPresent = true;
         try
         {
             Install(harmony, assembly);
+            TryInstallSeedDrops(harmony, assembly, logWarning);
             logInfo($"Path of Valheiman {version} compatibility active after callback checks: shared planting/harvesting, growth and hive calculations coordinated; " +
                     (UsesCultivation ? "Wild sowing controls cultivation.yml planting; recipe costs remain in YAML." : "cultivation remains with PlantEverything/PoV."));
             return true;
@@ -147,7 +152,7 @@ internal static class PathOfValheimanCompatSystem
                 try { harmony.Unpatch(method, HarmonyPatchType.All, harmony.Id); }
                 catch (Exception rollbackError) { errors.Add(rollbackError); }
             }
-            Shutdown();
+            ClearHooks();
             if (errors.Count > 1) throw new AggregateException("PoV hook installation and rollback failed.", errors);
             throw;
         }
@@ -155,10 +160,18 @@ internal static class PathOfValheimanCompatSystem
 
     internal static void Shutdown()
     {
+        IsPresent = false;
+        ClearHooks();
+    }
+
+    private static void ClearHooks()
+    {
         IsActive = false;
         ReplantPlayer = null;
         _massPlantAllowed = null;
         _hasPovStat = null;
+        _povTunable = null;
+        _seedWarning = null;
         _wildSowingEnabled = null;
         _pickupRadius = null;
         _massPicking = null;
@@ -177,6 +190,109 @@ internal static class PathOfValheimanCompatSystem
 
     internal static bool UsesMassPlantingNodes => IsActive && _hasPovStat != null;
     internal static bool MassPlantingUnlocked => UsesMassPlantingNodes && _hasPovStat!("MassPlant");
+
+    internal static bool CanCoordinateSeedDrops => IsActive && _povTunable != null;
+
+    // Stats.Has is for the local character. Evaluate on the harvesting client, never on a remote target owner.
+    internal static bool LocalCuttingsUnlocked
+    {
+        get
+        {
+            if (!CanCoordinateSeedDrops) return false;
+            try { return _hasPovStat!("Cuttings") && _povTunable!("cuttings.chance") > 0f; }
+            catch (Exception ex)
+            {
+                _povTunable = null;
+                _seedWarning?.Invoke($"Cannot read Cuttings. Keeping PoV's seed drops: {ex.GetBaseException().Message}");
+                return false;
+            }
+        }
+    }
+
+    private static void TryInstallSeedDrops(Harmony harmony, Assembly assembly, Action<string> logWarning)
+    {
+        if (_hasPovStat == null || PlantEverythingCompatSystem.IsActive) return;
+        MethodInfo transpiler = Helper(nameof(UseCultivationSeeds));
+        MethodInfo? reward = null;
+        try
+        {
+            Type gathering = assembly.GetType("PassiveTree.Gathering+Pickable_Interact", true)!;
+            MethodInfo standing = AccessTools.DeclaredMethod(gathering, "Prefix", [typeof(Pickable), typeof(bool).MakeByRefType()]);
+            reward = AccessTools.DeclaredMethod(gathering, "Postfix", [typeof(Pickable), typeof(Humanoid), typeof(bool)]);
+            MethodInfo interact = AccessTools.DeclaredMethod(typeof(Pickable), nameof(Pickable.Interact), [typeof(Humanoid), typeof(bool), typeof(bool)]);
+            var hooks = Harmony.GetPatchInfo(interact);
+            if (hooks == null || !hooks.Prefixes.Any(p => p.owner == PluginGuid && p.PatchMethod == standing) ||
+                !hooks.Postfixes.Any(p => p.owner == PluginGuid && p.PatchMethod == reward))
+                throw new InvalidOperationException("PoV's gathering prefix and postfix are not both installed on Pickable.Interact.");
+
+            MethodInfo tunable = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree.Tunables", true), "Of", [typeof(string)]);
+            var readChance = (Func<string, float>)Delegate.CreateDelegate(typeof(Func<string, float>), tunable);
+            harmony.Patch(reward, transpiler: new HarmonyMethod(transpiler) { priority = Priority.Last });
+            _povTunable = readChance;
+            _seedWarning = logWarning;
+        }
+        catch (Exception ex)
+        {
+            _povTunable = null;
+            logWarning($"PoV Cuttings seed handoff unavailable; keeping PoV's seed drops: {ex.GetBaseException().Message}");
+            // A failed seed hook must not unpatch range-harvest coordination on the same callback.
+            if (reward != null && Harmony.GetPatchInfo(reward)?.Transpilers.Any(p => p.PatchMethod == transpiler) == true)
+            {
+                try { harmony.Unpatch(reward, transpiler); }
+                catch (Exception rollback) { logWarning($"Could not remove the inactive PoV seed hook: {rollback.Message}"); }
+            }
+        }
+    }
+
+    private static bool AllowPovCuttings(bool unlocked, Pickable pickable) =>
+        unlocked && !(CanCoordinateSeedDrops && CultivationSeedSystem.ClaimsPickable(pickable));
+
+    private static IEnumerable<CodeInstruction> UseCultivationSeeds(IEnumerable<CodeInstruction> instructions, MethodBase original)
+    {
+        var code = instructions.ToList();
+        Assembly pov = original.Module.Assembly;
+        Type stat = pov.GetType("PassiveTree.Stat", true)!;
+        MethodInfo has = AccessTools.DeclaredMethod(pov.GetType("PassiveTree.StatSet", true), "Has", [stat]);
+        MethodInfo tunable = AccessTools.DeclaredMethod(pov.GetType("PassiveTree.Tunables", true), "Of", [typeof(string)]);
+        MethodInfo seedFor = AccessTools.DeclaredMethod(pov.GetType("PassiveTree.CraftItems", true), "SeedFor", [typeof(string)]);
+        int chance = SingleMatch(code, c => c.opcode == OpCodes.Ldstr && Equals(c.operand, "cuttings.chance"));
+        int seed = SingleMatch(code, c => c.Calls(seedFor));
+        if (chance < 5 || chance + 2 >= code.Count || !code[chance - 4].LoadsConstant((Enum)Enum.Parse(stat, "Cuttings")) ||
+            !code[chance - 3].Calls(has) || has.IsStatic || has.ReturnType != typeof(bool) ||
+            (code[chance - 2].opcode != OpCodes.Brfalse && code[chance - 2].opcode != OpCodes.Brfalse_S) ||
+            code[chance - 2].operand is not Label skip || !code[chance - 1].Calls(AccessTools.PropertyGetter(typeof(UnityEngine.Random), "value")) ||
+            !code[chance + 1].Calls(tunable) || (code[chance + 2].opcode != OpCodes.Bge_Un && code[chance + 2].opcode != OpCodes.Bge_Un_S))
+            throw new InvalidOperationException("PoV's Cuttings eligibility or probability gate changed.");
+
+        // The disabled branch must contain only resolution of this target's seed and one bonus drop.
+        // 6.0 accepts one more optional ItemData argument at the same drop site than 5.1.
+        int afterDrop = code.FindIndex(seed + 1, c => c.labels.Contains(skip));
+        if (seed != chance + 13 || (afterDrop != seed + 15 && afterDrop != seed + 16) ||
+            !code[chance + 3].IsLdarg(0) || !code[chance + 4].LoadsField(AccessTools.Field(typeof(Pickable), nameof(Pickable.m_itemPrefab))) ||
+            !code[chance + 10].IsLdarg(0) || !code[chance + 11].LoadsField(AccessTools.Field(typeof(Pickable), nameof(Pickable.m_itemPrefab))) ||
+            !code[seed + 8].IsLdarg(0) || !code[seed + 9].LoadsConstant(1L) ||
+            // Harmony can give distinct labels to branches landing on the very same instruction.
+            code[chance + 2].operand is not Label chanceSkip || !code[afterDrop].labels.Contains(chanceSkip) ||
+            code[seed + 5].operand is not Label missingSeed || !code[afterDrop].labels.Contains(missingSeed) ||
+            code[afterDrop - 1].opcode != OpCodes.Call ||
+            code[afterDrop - 1].operand is not MethodInfo drop || drop.DeclaringType?.FullName != "PassiveTree.Gathering" ||
+            drop.Name != "BonusDrop" || !drop.IsStatic || drop.ReturnType != typeof(void))
+            throw new InvalidOperationException("PoV's Cuttings seed reward changed.");
+        Type[] args = drop.GetParameters().Select(p => p.ParameterType).ToArray();
+        Type[] expected = [typeof(Player), typeof(GameObject), typeof(Pickable), typeof(int), typeof(Vector3?), typeof(bool)];
+        if (!args.SequenceEqual(expected) && !args.SequenceEqual(expected.Append(typeof(ItemDrop.ItemData))))
+            throw new InvalidOperationException("PoV's bonus drop signature changed.");
+        MethodInfo exists = AccessTools.DeclaredMethod(typeof(UnityEngine.Object), "op_Inequality");
+        var rewardCalls = code.Skip(chance + 3).Take(afterDrop - chance - 3)
+            .Where(c => c.opcode.FlowControl == FlowControl.Call).Select(c => c.operand);
+        if (!rewardCalls.SequenceEqual(new[] { exists, AccessTools.PropertyGetter(typeof(UnityEngine.Object), "name"), seedFor, exists, drop }))
+            throw new InvalidOperationException("PoV's Cuttings branch contains additional or changed calls.");
+
+        // Keep the original target, vanilla seed lookup, RNG and all other PoV rewards for unclaimed species.
+        var target = new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(code[chance - 2]).MoveBlocksFrom(code[chance - 2]);
+        code.InsertRange(chance - 2, [target, new CodeInstruction(OpCodes.Call, Helper(nameof(AllowPovCuttings)))]);
+        return code;
+    }
 
     // Empty/disabled YAML recipes still belong to Groundwork. They must not reopen PoV's
     // alternative recipes. PlantEverything retains its existing independent provider policy.

@@ -12,6 +12,8 @@ namespace Groundwork;
 internal static class HarvestSkillSync
 {
     internal const int Marker = 0x47574831; // GWH1
+    internal const int SeedMarker = 0x47575331; // GWS1, optional suffix on a pick request
+    internal const int CuttingsMarker = 0x47574331; // GWC1, actor reported the live PoV node
     private const int ExtensionBytes = 36;
     private const string RevisionKey = "Groundwork_HarvestRevisionV1";
     private const string ReceiptRpc = "Groundwork_HoneyReceiptV1";
@@ -30,6 +32,7 @@ internal static class HarvestSkillSync
         internal readonly Player Actor;
         internal readonly long Sender;
         internal readonly Snapshot Data;
+        private int _pendingSeed;
         internal Request(ZNetView view, Player actor, long sender, Snapshot data)
         {
             View = view;
@@ -37,15 +40,25 @@ internal static class HarvestSkillSync
             Actor = actor;
             Sender = sender;
             Data = data;
+            _pendingSeed = data.RequestedSeed;
+        }
+
+        internal int TakeSeed()
+        {
+            int seed = _pendingSeed;
+            _pendingSeed = 0;
+            return seed;
         }
     }
 
-    internal readonly struct Snapshot(long id, long revision, ZDOID actor, float level)
+    internal readonly struct Snapshot(long id, long revision, ZDOID actor, float level, int seed, bool fromCuttings)
     {
         internal readonly long Id = id;
         internal readonly long Revision = revision;
         internal readonly ZDOID Actor = actor;
         internal readonly float Level = level;
+        internal readonly int RequestedSeed = seed;
+        internal readonly bool FromCuttings = fromCuttings;
     }
 
     // Missing/foreign extensions retain vanilla behavior. Recognized malformed packets fail closed.
@@ -62,7 +75,15 @@ internal static class HarvestSkillSync
             if (package.ReadInt() != Marker) return false;
             recognized = true;
             if (package.Size() < vanillaBytes + ExtensionBytes) return false;
-            data = new Snapshot(package.ReadLong(), package.ReadLong(), package.ReadZDOID(), package.ReadSingle());
+            long id = package.ReadLong();
+            long revision = package.ReadLong();
+            ZDOID actor = package.ReadZDOID();
+            float level = package.ReadSingle();
+            // No seed claim on legacy packets, foreign suffixes or a truncated optional suffix.
+            int tag = vanillaBytes == sizeof(int) && package.Size() >= package.GetPos() + sizeof(int) * 2
+                ? package.ReadInt() : 0;
+            int seed = tag == SeedMarker || tag == CuttingsMarker ? package.ReadInt() : 0;
+            data = new Snapshot(id, revision, actor, level, seed, tag == CuttingsMarker);
             return data.Id > 0 && data.Revision >= 0 && data.Revision < long.MaxValue &&
                    data.Actor != ZDOID.None && ValidLevel(data.Level);
         }
@@ -99,13 +120,19 @@ internal static class HarvestSkillSync
         if (owner == 0L) return;
         long id = ++_nextRequest;
         long revision = view.GetZDO().GetLong(RevisionKey, 0L);
-        object[] extended = new object[arguments.Length + 5];
+        int seed = method == "RPC_Pick" ? CultivationSeedSystem.RequestedSeed(view) : 0;
+        object[] extended = new object[arguments.Length + (seed == 0 ? 5 : 7)];
         Array.Copy(arguments, extended, arguments.Length);
         extended[arguments.Length] = Marker;
         extended[arguments.Length + 1] = id;
         extended[arguments.Length + 2] = revision;
         extended[arguments.Length + 3] = player.GetZDOID();
         extended[arguments.Length + 4] = level;
+        if (seed != 0)
+        {
+            extended[arguments.Length + 5] = PathOfValheimanCompatSystem.IsPresent ? CuttingsMarker : SeedMarker;
+            extended[arguments.Length + 6] = seed;
+        }
         if (method == "RPC_Extract")
         {
             // Register before sending: a locally owned hive responds synchronously.
@@ -175,7 +202,10 @@ internal static class HarvestSkillSync
         ZNetView? view = GameAccess.PickableView(pickable);
         Request? request = Match(view, sender);
         if (request != null)
+        {
             FarmingSkillSystem.RememberForagingPickerSkill(pickable, request.Data.Level / 100f);
+            CultivationSeedSystem.OnHarvest(pickable, request.TakeSeed(), request.Data.FromCuttings, request.Data.Level);
+        }
         else
             AdvanceUntrackedHarvest(view);
     }

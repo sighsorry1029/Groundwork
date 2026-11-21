@@ -54,6 +54,7 @@ internal static class MassPlantingSystem
     private static GameObject? _hiddenOriginalGhost;
     private static GameObject? _invalidOriginalGhost;
     private static PendingPlantPlacement? _pendingPlantPlacement;
+    private static SharedPlantingBatch? _sharedPlantingBatch;
     private static bool _reportedPlantAwakeHandoffFallback;
     private static Recipe? _requirementProbeRecipe;
     private static Player? _affordableCountCachePlayer;
@@ -102,6 +103,35 @@ internal static class MassPlantingSystem
         internal readonly Vector3 Position = position;
         internal readonly Quaternion Rotation = rotation;
         internal bool Consumed;
+        internal GameObject? Created;
+        internal Action? CommitMaterial;
+        internal bool MaterialCommitAttempted;
+        internal bool MaterialCommitted;
+        internal bool CostsPaid;
+    }
+
+    private sealed class SharedPlantingBatch(Player player, Piece piece, Plant? plant, ItemDrop.ItemData tool,
+        GameObject ghost, Vector3 position, Quaternion rotation, int wantedCount, string[] names, int[] amounts)
+    {
+        internal readonly Player Player = player;
+        internal readonly Piece Piece = piece;
+        internal readonly Plant? Plant = plant;
+        internal readonly ItemDrop.ItemData Tool = tool;
+        internal readonly GameObject Ghost = ghost;
+        internal readonly Vector3 Position = position;
+        internal readonly Quaternion Rotation = rotation;
+        internal readonly Vector3 PlayerPosition = player.transform.position;
+        internal readonly int WantedCount = wantedCount;
+        internal readonly bool GridMode = _gridPlantingMode;
+        internal readonly Vector3 GroupRight = _activePlantGroupRight;
+        internal readonly Vector3 GroupForward = _activePlantGroupForward;
+        internal readonly string[] Names = names;
+        internal readonly int[] Amounts = amounts;
+        internal readonly List<(Vector3 Position, Quaternion Rotation)> Targets = [];
+        internal IDisposable? Token;
+        internal PendingPlantPlacement? Current;
+        internal int Committed;
+        internal bool Closed;
     }
 
     private sealed class PlantPreviewGhost
@@ -223,6 +253,13 @@ internal static class MassPlantingSystem
     // Placement interception and preview.
     internal static bool TryInterceptPlace(Player player, Piece piece, ref bool result)
     {
+        if (_sharedPlantingBatch != null && ReferenceEquals(_sharedPlantingBatch.Player, player))
+        {
+            // A held/repeated click cannot create another operation while the
+            // first operation is waiting for an authoritative inventory.
+            result = false;
+            return false;
+        }
         if (CultivationSystem.BlocksPlacement(piece))
         {
             result = false;
@@ -277,6 +314,15 @@ internal static class MassPlantingSystem
 
         GetPlantingGroupAxes(player, ghost, wantsGridSnap, out Vector3 right, out Vector3 forward);
         BuildPlantSlots(wantedCount, spacing, wantsGridSnap, player.transform.position - basePosition, right, forward);
+        if (UsesSharedMaterials(player, piece))
+        {
+            BeginSharedPlanting(player, piece, plant, ghost, basePosition, rotation, wantedCount, placeLimit,
+                wantsMassPlant, right, forward);
+            // Player.Update must not perform its normal first-placement payment:
+            // CFC settles materials and this batch settles every other cost.
+            result = false;
+            return false;
+        }
         PlacementFailure firstFailure = PlacementFailure.None;
         int placed = 0;
 
@@ -394,6 +440,233 @@ internal static class MassPlantingSystem
         InvalidateAffordableCountCache();
         result = true;
         return false;
+    }
+
+    internal static bool UsesSharedMaterials(Player player, Piece piece)
+    {
+        return CraftFromCompatSystem.ValidateContract() && player != null && piece != null &&
+               player == Player.m_localPlayer && !_placingBatch &&
+               !player.NoCostCheat() && !ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) &&
+               !PathOfValheimanCompatSystem.OwnsPlanting(player, piece) && !CultivationSystem.BlocksPlacement(piece) &&
+               TryGetPlant(piece, out Plant? plant) &&
+               (plant == null || _gridPlantingMode || GetCurrentPlantCount(player, piece) > 1) &&
+               CraftFromCompatSystem.TryCosts(piece, out _, out _);
+    }
+
+    private static void BeginSharedPlanting(Player player, Piece piece, Plant? plant, GameObject ghost,
+        Vector3 basePosition, Quaternion rotation, int wantedCount, int placeLimit, bool randomize,
+        Vector3 right, Vector3 forward)
+    {
+        ItemDrop.ItemData? tool = GameAccess.RightItem(player);
+        if (tool == null || !CraftFromCompatSystem.TryCosts(piece, out string[] names, out int[] amounts))
+        {
+            PlantSlots.Clear();
+            return;
+        }
+        var batch = new SharedPlantingBatch(player, piece, plant, tool, ghost, basePosition, rotation, wantedCount, names, amounts);
+        PlacementFailure firstFailure = PlacementFailure.None;
+        try
+        {
+            ReservedPlantPositions.Clear();
+            Physics.SyncTransforms();
+            for (int i = 0; i < PlantSlots.Count && i < placeLimit; i++)
+            {
+                PlantSlot slot = PlantSlots[i];
+                Vector3 position = basePosition + right * slot.Offset.x + forward * slot.Offset.z;
+                if (ZoneSystem.instance != null && ZoneSystem.instance.GetGroundHeight(position, out float height)) position.y = height;
+                PlacementFailure failure = HasReservedPlantSpace(piece, plant, position, ReservedPlantPositions)
+                    ? ValidatePlantPosition(player, piece, plant, position) : PlacementFailure.MoreSpace;
+                if (failure != PlacementFailure.None)
+                {
+                    if (firstFailure == PlacementFailure.None) firstFailure = failure;
+                    continue;
+                }
+                batch.Targets.Add((position, ResolvePlantRotation(piece, rotation, basePosition, slot.Index, randomize)));
+                ReservedPlantPositions.Add(position);
+            }
+        }
+        finally
+        {
+            PlantSlots.Clear();
+            ReservedPlantPositions.Clear();
+        }
+        if (batch.Targets.Count == 0) { ShowPlacementFailure(player, firstFailure); return; }
+        _sharedPlantingBatch = batch;
+        try
+        {
+            IDisposable token = CraftFromCompatSystem.Request(player, piece, batch.Targets.Count,
+                () => ValidateSharedPlanting(batch), (index, receipt) => ApplySharedPlanting(batch, index, receipt),
+                index => RollbackSharedPlanting(batch, index), (count, status) => CompleteSharedPlanting(batch, count, status));
+            // An API may complete synchronously; never retain a completed token.
+            if (batch.Closed) token.Dispose();
+            else batch.Token = token;
+        }
+        catch (Exception exception)
+        {
+            CompleteSharedPlanting(batch, batch.Committed, "failed");
+            GroundworkPlugin.ModLogger.LogError("Could not request shared planting: " + exception.GetBaseException().Message);
+        }
+    }
+
+    private static bool ValidateSharedPlanting(SharedPlantingBatch batch)
+    {
+        Player player = batch.Player;
+        Piece piece = batch.Piece;
+        if (batch.Closed || !ReferenceEquals(_sharedPlantingBatch, batch) ||
+            player == null || piece == null || player != Player.m_localPlayer || player.IsDead() || player.IsTeleporting() ||
+            !CraftFromCompatSystem.ValidateContract() || !CanUsePlantingControls(player) ||
+            !ReferenceEquals(player.GetSelectedPiece(), piece) || !ReferenceEquals(GameAccess.RightItem(player), batch.Tool) ||
+            player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) ||
+            CultivationSystem.BlocksPlacement(piece) || GetCurrentPlantCount(player, piece) != batch.WantedCount ||
+            _gridPlantingMode != batch.GridMode || _activePlantGroupRight != batch.GroupRight || _activePlantGroupForward != batch.GroupForward ||
+            (player.transform.position - batch.PlayerPosition).sqrMagnitude > 0.01f ||
+            batch.Ghost == null || !ReferenceEquals(GameAccess.PlacementGhost(player), batch.Ghost) ||
+            (batch.Ghost.transform.position - batch.Position).sqrMagnitude > 0.0025f ||
+            Quaternion.Angle(batch.Ghost.transform.rotation, batch.Rotation) > 0.1f ||
+            !CraftFromCompatSystem.TryCosts(piece, out string[] names, out int[] amounts) ||
+            !names.SequenceEqual(batch.Names) || !amounts.SequenceEqual(batch.Amounts)) return false;
+        if (piece.m_craftingStation != null &&
+            !CraftingStation.HaveBuildStationInRange(piece.m_craftingStation.m_name, player.transform.position) &&
+            !ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoWorkbench)) return false;
+        return piece.m_dlc.Length == 0 || DLCMan.instance.IsDLCInstalled(piece.m_dlc);
+    }
+
+    private static void ApplySharedPlanting(SharedPlantingBatch batch, int index, Action receipt)
+    {
+        if (!ValidateSharedPlanting(batch) || index != batch.Committed || index < 0 || index >= batch.Targets.Count ||
+            ResolveStaminaCount(batch.Player, 1) == 0 || ResolveDurabilityCount(batch.Player, 1) == 0)
+            throw new InvalidOperationException("Planting context changed while waiting for materials.");
+        (Vector3 position, Quaternion rotation) = batch.Targets[index];
+        Physics.SyncTransforms();
+        PlacementFailure failure = ValidatePlantPosition(batch.Player, batch.Piece, batch.Plant, position);
+        if (failure != PlacementFailure.None) throw new InvalidOperationException("Planting target is no longer valid: " + failure);
+        var pending = new PendingPlantPlacement(batch.Plant != null ? batch.Plant.m_name : Utils.GetPrefabName(batch.Piece.gameObject),
+            batch.Plant == null, position, rotation);
+        batch.Current = pending;
+        pending.CommitMaterial = () =>
+        {
+            if (pending.MaterialCommitted) return;
+            if (pending.MaterialCommitAttempted) throw new InvalidOperationException("Planting receipt failed and cannot be retried.");
+            pending.MaterialCommitAttempted = true;
+            receipt();
+            pending.MaterialCommitted = true;
+            batch.Committed++;
+        };
+        _pendingPlantPlacement = pending;
+        _placingBatch = true;
+        bool cheated = CraftFromCompatSystem.CurrentMaterialCheated && !GameAccess.BypassCheatChecks;
+        try
+        {
+            CraftFromCompatSystem.ExecutePlacement(
+                () => batch.Player.PlacePiece(batch.Piece, position, rotation, doAttack: index == 0, cheated: cheated),
+                () => pending.Consumed,
+                pending.CommitMaterial);
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingPlantPlacement, pending)) _pendingPlantPlacement = null;
+            _placingBatch = false;
+            TerrainModifier.SetTriggerOnPlaced(trigger: false);
+            // Material payment is already committed. A later effect/skill error
+            // must never refund a crop which has been created in the world.
+            if (pending.MaterialCommitted && !pending.CostsPaid)
+            {
+                pending.CostsPaid = true;
+                PaySharedPlacementCosts(batch, index, cheated);
+            }
+        }
+    }
+
+    // Injected immediately after the original Instantiate call, before creator,
+    // IPlaced callbacks, animation and effects can throw or reenter other mods.
+    internal static GameObject RecordMaterialPlacement(GameObject created)
+    {
+        PendingPlantPlacement? pending = _pendingPlantPlacement;
+        if (pending?.CommitMaterial == null) return created;
+        pending.Created = created;
+        ZNetView? view = created != null ? created.GetComponent<ZNetView>() : null;
+        if (view == null || !view.IsValid() || !view.IsOwner())
+            throw new InvalidOperationException("A planted crop has no local authoritative network object.");
+        pending.Consumed = true;
+        ConfirmMaterialPlacement(pending, view.GetZDO());
+        return created!;
+    }
+
+    private static void ConfirmMaterialPlacement(PendingPlantPlacement pending, ZDO state)
+    {
+        if (pending.CommitMaterial == null) return;
+        // Vanilla writes this near the end of PlacePiece. Preserve provenance
+        // before receipt as well, in case a later placement callback throws.
+        if (CraftFromCompatSystem.CurrentMaterialCheated && !GameAccess.BypassCheatChecks)
+            GameAccess.SetCheated(state, true);
+        pending.CommitMaterial();
+    }
+
+    private static void RollbackSharedPlanting(SharedPlantingBatch batch, int index)
+    {
+        PendingPlantPlacement? pending = batch.Current;
+        if (pending == null || pending.MaterialCommitted) return;
+        GameObject? created = pending.Created;
+        if (created == null) return;
+        ZNetView? view = created.GetComponent<ZNetView>();
+        if (view != null && view.IsValid())
+        {
+            if (!view.IsOwner() || ZNetScene.instance == null)
+                throw new InvalidOperationException("Cannot roll back a crop whose network authority changed.");
+            ZNetScene.instance.Destroy(created);
+        }
+        else Object.Destroy(created);
+        pending.Created = null;
+    }
+
+    private static void PaySharedPlacementCosts(SharedPlantingBatch batch, int index, bool cheated)
+    {
+        Player player = batch.Player;
+        player.UseStamina(GetBuildStamina(player));
+        if (batch.Tool.m_shared.m_useDurability) batch.Tool.m_durability -= GetPlaceDurability(player, batch.Tool);
+        Game.instance?.IncrementPlayerStat(PlayerStatType.Builds, 1f, cheated);
+        Game.instance?.GetPlayerProfile().IncrementStatBuildPiecePlaced(batch.Piece.m_name, 1f, cheated);
+        if (index != 0) { RaiseExtraMassPlantSkill(player, 1); return; }
+        GameAccess.LastToolUseTime(player) = Time.time;
+        Hud.instance?.m_buildUi?.AddRecentPiece(batch.Piece);
+        Skills.SkillType skill = player.GetBuildTool().m_skill;
+        if (skill != Skills.SkillType.None)
+        {
+            if (skill == Skills.SkillType.Crafting) Game.instance?.IncrementPlayerStat(PlayerStatType.BuiltPieces);
+            if (GameAccess.BuildRemoveDebt(player) > 0) GameAccess.BuildRemoveDebt(player)--;
+            else
+            {
+                player.RaiseSkill(skill);
+                if (skill == Skills.SkillType.Crafting) Game.instance?.IncrementPlayerStat(PlayerStatType.BuiltPiecesNoDebt);
+            }
+        }
+        batch.Tool.m_shared.m_buildEffect.Create(player.transform.position, Quaternion.identity, null, 1f, -1, player.GetZDOID());
+    }
+
+    private static void CompleteSharedPlanting(SharedPlantingBatch batch, int count, string status)
+    {
+        if (batch.Closed) return;
+        batch.Closed = true;
+        batch.Token = null;
+        batch.Current = null;
+        if (ReferenceEquals(_sharedPlantingBatch, batch)) _sharedPlantingBatch = null;
+        InvalidateAffordableCountCache();
+        if (count != batch.Committed)
+            GroundworkPlugin.ModLogger.LogError($"Shared planting completion mismatch: created {batch.Committed}, paid {count}, {status}.");
+        else if (status == "failed" || status == "interrupted" || status == "rollback-failed")
+            GroundworkPlugin.ModLogger.LogWarning($"Shared planting stopped after {count} created crops ({status}).");
+    }
+
+    private static void CancelSharedPlanting()
+    {
+        SharedPlantingBatch? batch = _sharedPlantingBatch;
+        if (batch == null) return;
+        IDisposable? token = batch.Token;
+        batch.Token = null;
+        // The API owns source snapshots; cancellation can only return unused
+        // units and must retain all already committed placements.
+        token?.Dispose();
+        if (!batch.Closed) CompleteSharedPlanting(batch, batch.Committed, "cancelled");
     }
 
     internal static void TrySnapPlacementGhost(Player player)
@@ -528,6 +801,7 @@ internal static class MassPlantingSystem
     // Input capture and build hint UI.
     internal static void UpdateInput(Player player)
     {
+        if (_sharedPlantingBatch != null && !ValidateSharedPlanting(_sharedPlantingBatch)) CancelSharedPlanting();
         if (player != Player.m_localPlayer)
         {
             ClearActivePlantSelection();
@@ -625,6 +899,7 @@ internal static class MassPlantingSystem
 
     internal static void Shutdown()
     {
+        CancelSharedPlanting();
         RestoreBuildHints();
         RestoreBuildHintSlots();
 
@@ -1418,7 +1693,20 @@ internal static class MassPlantingSystem
             return _affordableCountCacheValue;
         }
 
-        // Storage mods can extend this vanilla check through Harmony without becoming a hard dependency.
+        if (UsesSharedMaterials(player, piece))
+        {
+            int sharedCount;
+            try { sharedCount = CraftFromCompatSystem.Available(player, piece, wantedCount); }
+            catch { sharedCount = 0; }
+            _affordableCountCachePlayer = player;
+            _affordableCountCachePiece = piece;
+            _affordableCountCacheWanted = wantedCount;
+            _affordableCountCacheValue = sharedCount;
+            _affordableCountCacheExpiresAt = now + AffordableCountCacheLifetimeSeconds;
+            return sharedCount;
+        }
+
+        // Preserve the existing backpack/third-party path when CFC is absent.
         Recipe requirementProbe = GetRequirementProbeRecipe();
         requirementProbe.m_resources = piece.m_resources;
         int affordable = 0;
@@ -1885,8 +2173,10 @@ internal static class MassPlantingSystem
             return;
         }
 
-        SynchronizePlacedPlant(plant.transform, zdo, pendingPlacement.Position, pendingPlacement.Rotation);
+        pendingPlacement.Created = plant.gameObject;
         pendingPlacement.Consumed = true;
+        ConfirmMaterialPlacement(pendingPlacement, zdo);
+        SynchronizePlacedPlant(plant.transform, zdo, pendingPlacement.Position, pendingPlacement.Rotation);
     }
 
     internal static void TrySynchronizePendingPickable(Pickable pickable)
@@ -1910,8 +2200,10 @@ internal static class MassPlantingSystem
             return;
         }
 
-        SynchronizePlacedPlant(pickable.transform, zdo, pendingPlacement.Position, pendingPlacement.Rotation);
+        pendingPlacement.Created = pickable.gameObject;
         pendingPlacement.Consumed = true;
+        ConfirmMaterialPlacement(pendingPlacement, zdo);
+        SynchronizePlacedPlant(pickable.transform, zdo, pendingPlacement.Position, pendingPlacement.Rotation);
     }
 
     private static void SyncPlacedPlantZdoFallback(Piece prefabPiece, Plant? prefabPlant, Vector3 position, Quaternion rotation)

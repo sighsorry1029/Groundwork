@@ -78,10 +78,37 @@ internal static class PathOfValheimanProbe
                 prefix: new HarmonyMethod(typeof(PathOfValheimanProbe), nameof(NoNetworkRevision)));
             // Reproduce startup order: PoV already installed its callback before GW patches that callback.
             povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Plant_GetGrowTime", true)).Patch();
+            povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Gathering+Pickable_Interact", true)).Patch();
             assert((bool)Call("TryInstall", harmony, pov, new System.Version(5, 0, 5),
                 (Action<string>)messages.Add, (Action<string>)warnings.Add),
                 "Matching callbacks install through startup path with different version metadata");
             assert(Active(), "Actual PoV DLL: complete adapter installs");
+            if (pov.GetType("Valheiman.Api.Stats") != null)
+            {
+                assert((bool)compat.GetProperty("CanCoordinateSeedDrops", Static).GetValue(null),
+                    "Actual Cuttings reward branch accepts the seed handoff: " + string.Join(" | ", warnings));
+                FieldInfo stats = compat.GetField("_hasPovStat", Static);
+                FieldInfo tunable = compat.GetField("_povTunable", Static);
+                var originalStats = stats.GetValue(null);
+                var originalTunable = tunable.GetValue(null);
+                bool unlocked = false;
+                float chance = 0.06f;
+                bool CanRequest() => (bool)compat.GetProperty("LocalCuttingsUnlocked", Static).GetValue(null);
+                try
+                {
+                    stats.SetValue(null, (Func<string, bool>)(name => name == "Cuttings" && unlocked));
+                    tunable.SetValue(null, (Func<string, float>)(name => name == "cuttings.chance" ? chance : 0f));
+                    assert(!CanRequest(), "A locked node cannot issue a Cuttings seed claim");
+                    unlocked = true;
+                    assert(CanRequest(), "Taking Cuttings takes effect on the next harvest");
+                    chance = 0f;
+                    assert(!CanRequest(), "A zero PoV seed rate remains off");
+                    chance = 0.06f;
+                    unlocked = false;
+                    assert(!CanRequest(), "Refunding Cuttings revokes the next claim");
+                }
+                finally { stats.SetValue(null, originalStats); tunable.SetValue(null, originalTunable); }
+            }
             assert(warnings.Count == 0 && messages.Any(m => m.Contains("compatibility active")),
                 "Matching callbacks do not warn just because version metadata differs");
             bool hasStatsApi = pov.GetType("Valheiman.Api.Stats") != null;
@@ -229,6 +256,22 @@ internal static class PathOfValheimanProbe
                 assert(warnings.Count == 1 && warnings[0].Contains("WildSowing.Sync"), "Actual cultivation mismatch warns with the failing callback");
             }
             finally { changedSowing.UnpatchSelf(); }
+
+            if (hasStatsApi)
+            {
+                MethodInfo interact = AccessTools.DeclaredMethod(typeof(Pickable), "Interact");
+                MethodInfo gathering = Pov("Gathering+Pickable_Interact", "Postfix");
+                povPatches.Unpatch(interact, gathering);
+                warnings.Clear();
+                assert((bool)Call("TryInstall", harmony, pov, new System.Version(6, 0, 14),
+                    (Action<string>)messages.Add, (Action<string>)warnings.Add) && Active(),
+                    "Missing native seed callback preserves the base PoV adapter");
+                assert(!(bool)compat.GetProperty("CanCoordinateSeedDrops", Static).GetValue(null) &&
+                    warnings.Any(w => w.Contains("Cuttings")), "Incomplete seed handoff yields to PoV and disables new claims");
+                harmony.UnpatchSelf();
+                Call("Shutdown");
+                povPatches.Patch(interact, postfix: new HarmonyMethod(gathering));
+            }
 
             warnings.Clear();
             assert((bool)Call("TryInstall", harmony, pov, new System.Version(5, 0, 4),

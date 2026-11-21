@@ -123,6 +123,7 @@ internal static class ZNetSceneAwakeGroundworkPatch
     [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
     private static void Postfix(ZNetScene __instance)
     {
+        GroundworkSeedItems.EnsureItems(ObjectDB.instance, __instance);
         PickedVisualSystem.InvalidateCache();
         GrowthOverrideSystem.OnZNetSceneReady(__instance);
         CultivationSystem.OnZNetSceneReady(__instance);

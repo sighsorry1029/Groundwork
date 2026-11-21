@@ -1,0 +1,147 @@
+# Plant an empty forage target and wait for it to regrow. Uprooting returns no materials.
+groundwork_item_gw_seedraspberry: "Himbeersamen"
+groundwork_item_gw_seedblueberry: "Heidelbeersamen"
+groundwork_item_gw_seedcloudberry: "Moltebeersamen"
+groundwork_item_gw_seedlingonberry: "Preiselbeersamen"
+groundwork_item_gw_seeddandelion: "Löwenzahnsamen"
+groundwork_item_gw_sporemushroom: "Pilzspore"
+groundwork_item_gw_sporeyellowmushroom: "Gelbe Pilzspore"
+groundwork_item_gw_sporebluemushroom: "Blaue Pilzspore"
+groundwork_item_gw_seedthistle: "Distelsamen"
+groundwork_item_gw_sporesmokepuff: "Rauchpilzspore"
+groundwork_item_gw_sporefiddlehead: "Farnspore"
+groundwork_item_seed_description: "Ein Samen zum Pflanzen mit dem Kultivator."
+groundwork_item_spore_description: "Eine Spore zum Pflanzen mit dem Kultivator."
+groundwork_cultivation_description: "Pflanze ein leeres Sammelobjekt und warte, bis es nachwächst. Ausreißen gibt keine Materialien zurück."
+# {0} ({1} {2}/{3})
+groundwork_beehive_header: "{0} ({1} {2}/{3})"
+# {0} ({1} {2}/{3}, Max +{4})
+groundwork_beehive_header_farming: "{0} ({1} {2}/{3}, Max. +{4})"
+# Cover: {0} ({1})
+groundwork_beehive_cover: "Abdeckung: {0} ({1})"
+# Pollination: {0}/{1} ({2})
+groundwork_beehive_pollination: "Bestäubung: {0}/{1} ({2})"
+# Night: {0}
+groundwork_beehive_night_rate: "Nacht: {0}"
+# Rain: {0}
+groundwork_beehive_rain_rate: "Regen: {0}"
+# Next honey: {0}
+groundwork_beehive_next_honey: "Nächster Honig: {0}"
+# Next honey: {0} (Honey rate {1})
+groundwork_beehive_next_honey_rate: "Nächster Honig: {0} (Honigtempo {1})"
+# More openness and more nearby growing plants or forage targets speed up honey production.
+groundwork_beehive_explanation_honey_both: "Mehr Freiheit am Standort und mehr wachsende Pflanzen oder Sammelobjekte in der Nähe beschleunigen die Honigproduktion."
+# More openness speeds up honey production.
+groundwork_beehive_explanation_honey_cover: "Mehr Freiheit am Standort beschleunigt die Honigproduktion."
+# More nearby growing plants or forage targets speed up honey production.
+groundwork_beehive_explanation_honey_targets: "Mehr wachsende Pflanzen oder Sammelobjekte in der Nähe beschleunigen die Honigproduktion."
+# Less stored honey speeds up nearby plant growth and foraging target respawn.
+groundwork_beehive_explanation_growth_both: "Weniger gelagerter Honig beschleunigt das Wachstum naher Pflanzen und das Nachwachsen von Sammelobjekten."
+# Less stored honey speeds up nearby plant growth.
+groundwork_beehive_explanation_growth_plants: "Weniger gelagerter Honig beschleunigt das Wachstum naher Pflanzen."
+# Less stored honey speeds up nearby foraging target respawn.
+groundwork_beehive_explanation_growth_foraging: "Weniger gelagerter Honig beschleunigt das Nachwachsen naher Sammelobjekte."
+# full
+groundwork_beehive_status_full: "voll"
+# wrong biome
+groundwork_beehive_status_wrong_biome: "falsches Biom"
+# blocked
+groundwork_beehive_status_blocked: "zu stark abgedeckt"
+# paused by rain
+groundwork_beehive_status_paused_by_rain: "durch Regen pausiert"
+# paused by night
+groundwork_beehive_status_paused_by_night: "die Bienen schlafen"
+# unknown
+groundwork_beehive_status_unknown: "unbekannt"
+# ready
+groundwork_time_ready: "bereit"
+# {0}s
+groundwork_time_seconds: "{0}s"
+# {0}m {1}s
+groundwork_time_minutes_seconds: "{0} Min. {1} s"
+# {0}m
+groundwork_time_minutes: "{0} Min."
+# {0}h {1}m
+groundwork_time_hours_minutes: "{0} Std. {1} Min."
+# {0}h
+groundwork_time_hours: "{0} Std."
+# farming {0}
+groundwork_factor_farming: "Landwirtschaft {0}"
+# pollination {0}
+groundwork_factor_pollination: "Bestäubung {0}"
+# rain {0}
+groundwork_factor_rain: "Regen {0}"
+# <color=orange>Groundwork</color>
+groundwork_skill_farming_heading: "<color=orange>Groundwork</color>"
+# Higher Farming unlocks larger mass-planting patterns.
+groundwork_skill_farming_mass_planting: "Höhere Landwirtschaft schaltet größere Muster für die Massenpflanzung frei."
+# Higher Farming speeds the growth of crops planted by that farmer.
+groundwork_skill_farming_plant_growth: "Höhere Landwirtschaft beschleunigt das Wachstum der Feldfrüchte, die du gepflanzt hast."
+# Higher Farming extends nearby pickup range for eligible foraging targets.
+groundwork_skill_farming_foraging_range: "Höhere Landwirtschaft lässt dich geeignete Sammelobjekte aus größerer Entfernung aufheben."
+# Higher Farming extends nearby pickup range for eligible foraging targets and mature crops.
+groundwork_skill_farming_foraging_crop_range: "Höhere Landwirtschaft lässt dich geeignete Sammelobjekte und reife Feldfrüchte aus größerer Entfernung aufheben."
+# Higher Farming shortens respawn time for eligible foraging targets.
+groundwork_skill_farming_foraging_respawn: "Höhere Landwirtschaft verkürzt die Nachwachszeit geeigneter Sammelobjekte."
+# Higher Farming extends nearby pickup range and shortens respawn time for eligible foraging targets.
+groundwork_skill_farming_foraging_both: "Höhere Landwirtschaft lässt dich geeignete Sammelobjekte aus größerer Entfernung aufheben und verkürzt ihre Nachwachszeit."
+# Higher Farming extends nearby pickup range for eligible foraging targets and mature crops, and shortens foraging respawn time.
+groundwork_skill_farming_foraging_crop_both: "Höhere Landwirtschaft lässt dich geeignete Sammelobjekte und reife Feldfrüchte aus größerer Entfernung aufheben und verkürzt die Nachwachszeit der Sammelobjekte."
+# Eligible Pickables can use Farming for skill gain and bonus-yield rolls.
+groundwork_skill_farming_bonus_yield: "Beim Aufheben geeigneter Sammelobjekte steigt deine Landwirtschaft, und du hast Chance auf Bonusertrag."
+# Beehives remember the builder's or latest harvester's Farming level to increase honey capacity.
+groundwork_skill_farming_beehive_capacity: "Bienenstöcke merken sich die Landwirtschaftsstufe der Person, die sie gebaut oder zuletzt abgeerntet hat, und fassen damit mehr Honig."
+# Mass Plant
+groundwork_mass_plant: "Massenpflanzung"
+# Mass Plant locked (Farming skill {0}/{1})
+groundwork_mass_plant_locked: "Massenpflanzung gesperrt (Landwirtschaft {0}/{1})"
+# Locked {0}/{1}
+groundwork_mass_plant_locked_short: "Gesperrt {0}/{1}"
+# Mass Plant locked (requires PoV Broad Sowing)
+groundwork_mass_plant_pov_locked: "Massenpflanzung gesperrt (benötigt PoV Broad Sowing)"
+# Requires Broad Sowing
+groundwork_mass_plant_pov_locked_short: "Benötigt Broad Sowing"
+# Grid Plant
+groundwork_grid_plant: "Rasterpflanzung"
+# Mass
+groundwork_mass: "Masse"
+# Grid
+groundwork_grid: "Raster"
+# On
+groundwork_state_on: "Ein"
+# Off
+groundwork_state_off: "Aus"
+# None
+groundwork_state_none: "Keine"
+# Unbound
+groundwork_state_unbound: "Nicht belegt"
+# stamina
+groundwork_resource_stamina: "Ausdauer"
+# durability
+groundwork_resource_durability: "Haltbarkeit"
+# Terrain range adjustment hotkey is unbound
+groundwork_terrain_range_hotkey_unbound: "Die Taste zum Anpassen der Geländereichweite ist nicht belegt."
+# {0} + {1} : adjust terrain range
+groundwork_terrain_range_adjust_hint: "{0} + {1} : Geländereichweite anpassen"
+# Current range: {0}m
+groundwork_terrain_current_range: "Aktuelle Reichweite: {0}m"
+# Uses your standing height by default.\nShift+Click to use the aimed ground height instead.
+groundwork_terrain_aim_height_hint: "Standardmäßig gilt deine Standhöhe.\nUmschalt+Klick nimmt stattdessen die anvisierte Bodenhöhe."
+# Preview toggle hotkey is unbound
+groundwork_terrain_preview_toggle_unbound: "Die Taste für die Vorschau ist nicht belegt."
+# {0}: Toggle Preview
+groundwork_terrain_preview_toggle_hint: "{0}: Vorschau umschalten"
+# r: {0}m
+groundwork_terrain_range_label: "R: {0}m"
+# Dig Scale {0}x
+groundwork_pickaxe_dig_scale: "Grabgröße {0}x"
+# <color=orange>{0} + {2}</color> : Dig Scale x1~x{1}
+groundwork_pickaxe_dig_scale_tooltip: "<color=orange>{0} + {2}</color> : Grabgröße x1~x{1}"
+# <color=orange>Unbound</color>: Dig Scale x1~x{0}
+groundwork_pickaxe_dig_scale_tooltip_unbound: "<color=orange>Nicht belegt</color>: Grabgröße x1~x{0}"
+# Current scale is shown in the key hint below while equipped.
+groundwork_pickaxe_dig_scale_tooltip_note: "Die aktuelle Größe steht unten im Tastenhinweis, solange die Spitzhacke ausgerüstet ist."
+# Not enough {0} for x{1} terrain dig
+groundwork_pickaxe_not_enough_resource: "Nicht genug {0} für Geländegraben x{1}"
+# scale: {0}
+groundwork_pickaxe_floating_scale: "Größe: {0}"

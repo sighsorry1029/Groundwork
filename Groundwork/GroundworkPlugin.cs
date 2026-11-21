@@ -17,10 +17,12 @@ namespace Groundwork;
 
 [BepInPlugin(ModGUID, ModName, ModVersion)]
 [BepInDependency(PlantEverythingCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(PlantationsSeedCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PathOfValheimanCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(JewelcraftingGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(ZenBeehiveGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(ExpandWorldDataGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(CraftFromCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public class GroundworkPlugin : BaseUnityPlugin
 {
     internal const string ModName = "Groundwork";
@@ -96,16 +98,19 @@ public class GroundworkPlugin : BaseUnityPlugin
         try
         {
             PlantEverythingCompatSystem.Initialize(_harmony);
+            PlantationsSeedCompat.Initialize();
             Settings.Bind(this);
             _ = ConfigSync.AddLockingConfigEntry(Settings.General.LockConfiguration);
             InitializeSyncedYamlValue();
-            GrowthOverrideSystem.Initialize(this, ConfigSync);
             PathOfValheimanCompatSystem.Initialize(_harmony);
+            // A newly generated recipe must have an available seed provider.
+            GrowthOverrideSystem.Initialize(this, ConfigSync);
             GroundworkConfigLoader.EnsureLocalFileExists(YamlConfigDirectoryPath, TerrainToolsYamlFilePath);
             RefreshYamlAuthorityMode(force: true);
 
             Assembly assembly = Assembly.GetExecutingAssembly();
             _harmony.PatchAll(assembly);
+            CraftFromCompatSystem.Initialize(_harmony);
 
             Config.Save();
         }
@@ -127,8 +132,11 @@ public class GroundworkPlugin : BaseUnityPlugin
         RunShutdownStep(nameof(FarmingSkillTooltipPosition), FarmingSkillTooltipPosition.Clear);
         RunShutdownStep(nameof(GrowthOverrideSystem), GrowthOverrideSystem.Shutdown);
         RunShutdownStep(nameof(CultivationSystem), CultivationSystem.Shutdown);
+        RunShutdownStep(nameof(GroundworkSeedItems), GroundworkSeedItems.Shutdown);
+        RunShutdownStep(nameof(PlantationsSeedCompat), PlantationsSeedCompat.Shutdown);
         RunShutdownStep(nameof(PickedVisualSystem), PickedVisualSystem.Shutdown);
         RunShutdownStep(nameof(MassPlantingSystem), MassPlantingSystem.Shutdown);
+        RunShutdownStep(nameof(CraftFromCompatSystem), CraftFromCompatSystem.Shutdown);
         RunShutdownStep(nameof(TerrainToolRangeSystem), TerrainToolRangeSystem.Shutdown);
         RunShutdownStep(nameof(PickaxeTerrainScalingSystem), PickaxeTerrainScalingSystem.Shutdown);
         RunShutdownStep(nameof(TerrainDigFloatingTextSystem), TerrainDigFloatingTextSystem.Clear);
@@ -177,6 +185,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         }
 
         TerrainToolRangeSystem.RestoreObjectDb(objectDb);
+        GroundworkSeedItems.EnsureItems(objectDb, ZNetScene.instance);
         bool scytheItemTypesChanged = ScytheToolCompatSystem.ApplyToObjectDb(objectDb);
         TerrainToolRangeSystem.ApplyToObjectDb(objectDb, TerrainTools);
         CultivationSystem.ApplyToObjectDb(objectDb);
@@ -414,6 +423,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<string> ScytheHandleRequiredGlobalKey = null!;
         internal ConfigEntry<float> ForagingRespawnSpeedFactor = null!;
         internal ConfigEntry<float> PlantGrowSpeedFactor = null!;
+        internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
         internal ConfigEntry<HoverHintMode> ForagingHoverHint = null!;
         internal ConfigEntry<HoverHintMode> BeehiveHoverHint = null!;
@@ -438,6 +448,9 @@ public class GroundworkPlugin : BaseUnityPlugin
             const string beehivesGroup = "5 - Beehives";
             const string pollinationGroup = "6 - Pollination";
             const string scytheGroup = "7 - Scythe";
+            SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
+                new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
+                    new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
 
             MassPlantingEnabled = plugin.config(massPlantingGroup, "Mass Planting Enabled", Toggle.On, "If on, mass planting unlocks by Farming level: 0-19 off, 20-39 plants 5, 40-59 plants 10, 60-79 plants 15, 80-99 plants 20, and 100 plants 25. With compatible Path of Valheiman stats API, Broad Sowing instead unlocks all counts up to 25. Grid planting is always available.", synchronizedSetting: true);
             ToggleGridPlantingHotkey = plugin.config(massPlantingGroup, "Toggle Grid Planting Hotkey", new KeyboardShortcut(KeyCode.G), new ConfigDescription("Local hotkey for toggling world-grid snapping while a plant piece is selected.", new AcceptableShortcuts()), synchronizedSetting: false);

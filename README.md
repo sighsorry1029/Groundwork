@@ -1,206 +1,76 @@
 # Groundwork
 
-Pollination boosts honey and plant growth, rain speeds plant growth, hoe/cultivator ranges scale with grid views, pickaxes get scalable digging, scythes harvest all crops, and Farming skill scales mass planting, plant growth, and beehive capacity.
+Plant crops in rows, grow your own berry bushes and mushrooms, and adjust how much ground your tools cover. As your Farming skill grows, you can plant more at once, grow crops faster, and store more honey in each hive.
 
-![](https://i.ibb.co/yF4rTrct/plantforagings.png) <br>
-You can plant berry bushes and mushrooms and such with configurable recipes. `BepInEx/config/Groundwork/cultivation.yml` <br>
+![Berry bushes and mushrooms in the Cultivator build menu](https://i.ibb.co/yF4rTrct/plantforagings.png)
 
-![](https://i.ibb.co/whdVzJdg/Screenshot-2026-06-16-020402.png) <br>
-Configurable terrain tool scaling with radius and cost. Larger terrain ranges can require proportionally more materials, stamina, and durability, making expanded tools powerful but balanced.
+*Choose forage plants from the Cultivator menu. Each recipe sets the cost of one planting.*
 
-![](https://i.ibb.co/CKg7BVVh/Video-Project-4.gif) <br>
-![](https://i.ibb.co/RT1YXGnY/Video-Project-3-1.gif) <br>
-Hoe and Cultivator terrain range scaling with precision grid preview. Adjust tool radius with the wheel modifier, preview affected terrain cells, and see range/cost feedback before placing.
+![Terrain tool range and resource cost in the build panel](https://i.ibb.co/whdVzJdg/Screenshot-2026-06-16-020402.png)
 
-![](https://i.ibb.co/W42y4ZqG/Video-Project-2.gif) <br>
-Scalable pickaxe terrain digging. Increase radius and depth per pickaxe, with stamina and durability costs scaling from the selected dig size.
+*Check the cost before working a larger patch of ground.*
 
-![](https://i.ibb.co/NdWsq8D6/Video-Project-3.gif) <br>
-Scythe harvesting for all supported crops. Sweep through planted fields and harvest mature crops in a wide arc.
+![Terrain tool grid preview changing as the radius is adjusted](https://i.ibb.co/CKg7BVVh/Video-Project-4.gif)
 
-![](https://i.ibb.co/1tsPyLXh/Screenshot-2026-06-16-020255.png) <br>
-Beehive upgrades and hover details. Farming-scaled honey capacity, cover, pollination, night/rain modifiers, total honey rate, and next honey timing are shown at a glance.
+*Preview the ground your tool will affect before you use it.*
 
-![](https://i.ibb.co/zHfv96hg/Screenshot-2026-06-16-020315.png) <br>
-Rain and pollination plant growth info. Hover text shows active Farming, pollination, and rain multipliers alongside the remaining growth time.
+![Terrain grid marking the cells within the selected tool radius](https://i.ibb.co/RT1YXGnY/Video-Project-3-1.gif)
 
-![](https://i.ibb.co/ycJdxWfq/Screenshot-2026-06-16-020330.png) <br>
-Farming-scaled mass planting, grid planting, and foraging pollination. Plant in clean grids, scale planting count by Farming level, and let beehives boost nearby foraging respawn when conditions are right.
+*Use the grid to line up the next pass.*
 
-## Features
+![Pickaxe digging a wider patch of terrain](https://i.ibb.co/W42y4ZqG/Video-Project-2.gif)
 
-### Farming and Planting
+*Adjust the width and depth of a pickaxe strike.*
 
-- Grid planting is always available while placing crops.
-- Mass planting scales with Farming level:
-  - 0-19: Off
-  - 20-39: 5 plants
-  - 40-59: 10 plants
-  - 60-79: 15 plants
-  - 80-99: 20 plants
-  - 100: 25 plants
-- Hold the tool wheel modifier hotkey and use the mouse wheel to change mass-plant count.
-- With Path of Valheiman's supported stats API, the active **Broad Sowing** ability replaces the Farming requirement and unlocks 5/10/15/20/25 plants. Selection starts at single planting; use the same wheel controls, G grid toggle and key hints.
-- Turn off `Mass Planting Enabled` to disable only multi-plant placement; grid planting stays available.
-- Mass planting processes slots nearest to the player first (horizontal distance), using the same order for preview and placement. Material, stamina, and durability limits select the nearest slots; invalid selected slots are skipped without extending the batch to farther slots.
-- Planted crops can grow faster based on the planter's Farming skill.
-- Mass planting can grant extra Farming skill.
-- `Natural Pickable Removal = On` lets the Cultivator permanently remove natural Pickables in the server-synced `Natural Pickable Removal Prefabs` allowlist. The default list is `Pickable_Branch`, `Pickable_Flint`, `Pickable_Dandelion`, `Pickable_Mushroom`, and `Pickable_Thistle`. Removal gives no items or harvest and still uses Valheim's normal distance, no-build, ward, and ownership checks.
-- `Scythe Handle Required Global Key` controls when the Bog Witch sells `ScytheHandle`. Vanilla uses `defeated_dragon`; Groundwork defaults to `defeated_bonemass`. See YouAreNotWorthy for per-player progression and discovery of additional global keys.
-- Hovering Farming in the Skills tab shows its original description and enabled Groundwork Farming effects to the left of the Skills panel, aligned with the Farming row and kept within the screen bounds.
+![Scythe harvesting several mature crops in one swing](https://i.ibb.co/NdWsq8D6/Video-Project-3.gif)
 
-### Foraging
+*Sweep a row of ripe crops with the scythe.*
 
-- Edible respawning pickables, plus prefabs registered in `BepInEx/config/Groundwork/pickables.yml`, can be affected by Farming skill.
-- Higher Farming skill can increase nearby pickup range. `Farming Range Harvest Targets = ForagingAndCrops` also includes mature crops produced by Plant prefabs.
-- Higher Farming skill can speed up foraging respawn.
-- Rain can speed up foraging respawn while the current environment is wet.
+![Beehive hover text showing honey production and time until the next honey](https://i.ibb.co/1tsPyLXh/Screenshot-2026-06-16-020255.png)
 
-### Beehives
+*Hover over a hive to check its capacity and the next honey time.*
 
-- Beehive capacity can increase with Farming level.
-- Newly placed hives store the builder's Farming level.
-- Harvesting honey updates the hive's stored Farming level from the harvester.
-- Harvesting honey can grant Farming skill.
-- Lower cover increases honey production speed.
-- Night honey production can be slowed or paused.
-- Rain can slow or pause loaded honey production.
-- Beehives can pollinate nearby growing plants and foraging targets, except while it is raining.
-- Empty hives give stronger pollination bonuses; the bonus fades as the hive fills with honey.
-- Growing nearby pollination targets can speed up honey production.
-- Beehive hover text shows honey capacity in the title, plus cover, pollination, night/rain rates, and next honey time with total rate.
-- A client-only setting can show short explanations below the next-honey line for the configured cover and pollination effects.
-- One client setting controls both the centered terrain range guide and marker highlights around Plant/Pickable targets assigned to a hovered beehive. Raising a hive shrinks the guide, while slopes change it by direction. The range turns gray when unavailable or paused; assigned target markers turn gray while rain or night pauses pollination.
+![Crop hover text showing growth time and active bonuses](https://i.ibb.co/zHfv96hg/Screenshot-2026-06-16-020315.png)
 
-### Terrain Tools
+*See how rain and pollination affect the time until harvest.*
 
-- `BepInEx/config/Groundwork/Groundwork.yml` controls Hoe and Cultivator piece costs and adjustable terrain ranges.
-- Hold the tool wheel modifier hotkey and use the mouse wheel to adjust terrain range.
-- Preview mode can be vanilla ghost scaling or an exact grid preview.
-- Paved Road can optionally skip vanilla smooth-height behavior.
-- Pickaxe primary terrain digging can scale radius and depth.
-- Pickaxe scaled digging has configurable stamina and durability cost factors.
+![Groundwork farming bonuses in the field](https://i.ibb.co/ycJdxWfq/Screenshot-2026-06-16-020330.png)
 
-### Hover Info
+*Nearby beehives can also help harvested forage regrow.*
 
-Groundwork adds compact hover information to:
+## Getting started
 
-- Beehives: honey capacity in the title, cover, pollination, night/rain rates, next honey with total rate.
-- Plants: remaining growth time, rain growth, pollination growth.
-- Foraging pickables: remaining respawn time, rain respawn, pollination respawn.
+Install Groundwork and its BepInEx dependency with your Valheim mod manager. For multiplayer, install the same Groundwork version on the host or dedicated server and on every player's client.
 
-The client-only `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover Hint` settings each support `Off`, `Compact`, and `Detailed`. `Off` keeps vanilla text; a hidden harvested forage target keeps only its name when Groundwork must provide a hover proxy. `Compact` shows timing and, for beehives, the production summary. `Detailed` also shows active crop/foraging multipliers or the beehive explanation. These display settings do not change growth, respawn, pollination, honey production, Farming effects, or proxy-based target discovery.
+Equip a Cultivator and select a crop. Press **G** to snap it to the planting grid at any Farming level. At Farming 20, hold **Left Alt** and scroll to select a batch of five. Every 20 levels unlocks five more, up to 25 at Farming 100.
 
-## Groundwork.yml
+| Tool | Default controls |
+| --- | --- |
+| Hoe or Cultivator with a terrain piece selected | **Left Alt + mouse wheel** changes the radius. **G** switches between the placement ghost and the terrain grid. |
+| Pickaxe | **Left Alt + mouse wheel** adjusts the size of your primary dig. |
+| Scythe | Swing to harvest mature crops and eligible forage within reach. |
 
-`BepInEx/config/Groundwork/Groundwork.yml` defines terrain tool piece costs and adjustable ranges.
+Harvest wild berries, mushrooms, and herbs for a chance to find seeds or spores. Your Farming level improves the odds. Groundwork-grown plants can also give seeds at a lower rate. The new default recipes use one matching seed per planting.
 
-Example:
+Beehives pollinate nearby crops and regrowing forage during dry daylight. Collect honey regularly for a stronger pollination bonus. Hover over a crop, a foraging target, or a hive to see when it will be ready.
 
-```yaml
-Pickaxe:
-  terrainDig:
-    range:
-      enabled: true
-      radiusMax: 1.5
-      depthMax: 1.5
-      staminaCostFactor: 1
-      durabilityFactor: 1
+## Settings
 
-# Exact override for a specific pickaxe prefab.
-# Unspecified values fall back to Pickaxe: terrainDig.
-PickaxeBlackMetal:
-  terrainDig:
-    range:
-      # Optional: overrides the generic Pickaxe enabled state.
-      # enabled: true
-      radiusMax: 2
-      depthMax: 2
+Change hotkeys and hover text in `BepInEx/config/sighsorry.Groundwork.cfg`. Each player can set crop, foraging, and beehive hints to `Off`, `Compact`, or `Detailed` independently.
 
-Hoe:
-  raise_v2:
-    cost:
-      Stone: 2
-    range:
-      enabled: true
-      min: 1
-      max: 5
-      materialCostFactor: 1
-      staminaCostFactor: 1
-      durabilityFactor: 1
-```
+The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
 
-Fields:
+## Compatibility
 
-- `cost`: replaces the build menu material cost. Use `{}` for no material cost.
-- `range.enabled`: enables mouse-wheel range adjustment.
-- `range.min`: minimum range.
-- `range.max`: maximum range.
-- `range.default`: optional default range.
-- `range.radiusMax`: maximum radius scale for `Pickaxe: terrainDig`.
-- `range.depthMax`: maximum depth scale for `Pickaxe: terrainDig`.
-- `range.materialCostFactor`: material scaling above base range. `0` keeps base cost.
-- `range.staminaCostFactor`: stamina scaling above base range. `0` keeps base cost.
-- `range.durabilityFactor`: durability scaling above base range. `0` keeps base cost.
+> **Path of Valheiman** — Broad Sowing unlocks planting batches up to 25. Wild sowing controls access to the YAML recipes. With compatible Cuttings support, the node unlocks the configured Groundwork seed drops.
 
-For `Pickaxe: terrainDig`, min and default scale are fixed at `1`. Use `range.enabled` to turn the feature on or off, and use `radiusMax` and `depthMax` to set separate caps. `staminaCostFactor` and `durabilityFactor` apply to extra costs above `x1`; `cost` and `materialCostFactor` are ignored.
+**PlantEverything** takes over forage planting, removal, and harvested visuals. Groundwork skips `cultivation.yml`. Grid planting for ordinary crops and saplings, terrain tools, and beehive bonuses remain available.
 
-Specific pickaxe prefab blocks, such as `PickaxeBlackMetal: terrainDig`, override only the values they specify. Missing values fall back to the generic `Pickaxe: terrainDig` block, and an exact block can set `range.enabled: true` or `false` independently.
+**Plantations** keeps its own seedlings and adult plants. Its per-species vanilla seed setting takes priority on shared forage.
 
-On multiplayer, the server's `BepInEx/config/Groundwork/Groundwork.yml` is synced to clients.
+**CraftFrom** can supply materials from nearby containers for grid planting, mass planting, and Groundwork's forage recipes when its material transaction API is available.
 
-## Pickable and Plant overrides
+## Guides
 
-Groundwork keeps each growth domain in a separate file under `BepInEx/config/Groundwork/`:
-
-- `pickables.reference.yml`: generated Pickable values, grouped by the prefab's original provider.
-- `pickables.yml`: editable Pickable and Farming overrides.
-- `plants.reference.yml`: generated Plant values, grouped by the prefab's original provider.
-- `plants.yml`: editable Plant grow-time and allowed-biome overrides.
-- `cultivation.yml`: editable Cultivator recipes for respawning Pickables. Harvested visuals use fixed built-in defaults.
-
-Each override file is a root YAML sequence, not a `pickables:` or `plants:` mapping. Groundwork creates `pickables.yml` with `Pickable_Dandelion` and `Pickable_Thistle` registered as Farming targets:
-
-```yaml
-- prefab: Pickable_Dandelion
-  farming: [true, true, 0.25, 1]
-- prefab: Pickable_Thistle
-  farming: [true, true, 0.25, 1]
-```
-
-Copy only the entries you want to change from the corresponding generated reference. For example, a Plant override can be written as:
-
-```yaml
-- prefab: Beech_Sapling, 3000~5000
-- prefab: sapling_jotunpuffs
-  biomes: [Mistlands, Meadows]
-```
-
-## Pickable cultivation and harvested visuals
-
-### Path of Valheiman
-
-> With Path of Valheiman, **Wild sowing** controls new planting from Groundwork's `cultivation.yml`. Recipe costs stay in YAML; PoV seeds are optional ingredients you add yourself. **Broad Sowing** keeps Groundwork's planting controls and key hints.
-
-See the [Path of Valheiman compatibility guide](https://github.com/sighsorry1029/Groundwork/blob/main/docs/PathOfValheiman.md) for the seed list, YAML examples, other compatibility behavior and PlantEverything precedence. Install the same mod versions on the server and clients.
-
-### PlantEverything
-
-When **PlantEverything** is installed, Groundwork automatically lets it handle Cultivator recipes, planting conditions, removal, and harvested visuals. Groundwork does not read, create, or overwrite `cultivation.yml` in this mode, and its natural Pickable removal settings are ignored. Existing Groundwork plantings are not migrated or given special compatibility handling; adding or removing PlantEverything in an existing world is outside this compatibility scope. Use the same mod combination on the server and clients.
-
-Terrain tools, Farming effects, pollination, rain bonuses, and beehive features remain active. PlantEverything's live growth/respawn times are the base values unless explicitly overridden in Groundwork's `plants.yml` or `pickables.yml`; Groundwork bonuses then apply. Groundwork's crop and foraging hover modes control the timers, including `Off`, without changing PlantEverything's saved settings. Grid/mass planting still supports ordinary `Plant` crops and saplings; PlantEverything's additional Pickable bushes and mushrooms are not included.
-
-### Recipe format
-
-`cultivation.yml` uses a root sequence with flat recipe settings. Harvested visuals are built in and are not configured in this file:
-
-```yaml
-- prefab: Pickable_Mushroom
-  plantable: false # disable planting only; keep the recipe settings and harvested visual
-  resources:
-    - Mushroom, 30 # item prefab, positive amount
-    - Resin, 15
-  cultivatedGroundOnly: true # default true when omitted
-  spacing: 1 # default 1; base center-to-center planting distance in meters
-  biomes: [Meadows, BlackForest, Plains] # optional allowed planting locations
-```
+- [Settings and YAML examples](https://github.com/sighsorry1029/Groundwork/blob/main/docs/Configuration.md)
+- [Path of Valheiman abilities, seed list, and recipes](https://github.com/sighsorry1029/Groundwork/blob/main/docs/PathOfValheiman.md)
