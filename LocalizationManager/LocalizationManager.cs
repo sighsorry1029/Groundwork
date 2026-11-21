@@ -23,6 +23,7 @@ public class Localizer
         AccessTools.MethodDelegate<Action<Localization, string, string>>(AccessTools.DeclaredMethod(
             typeof(Localization), "AddWord", new[] { typeof(string), typeof(string) }));
     private static readonly Dictionary<string, Dictionary<string, Func<string>>> PlaceholderProcessors = new();
+    private static readonly List<Action> UnsubscribePlaceholderSettings = [];
     private static readonly Dictionary<string, Dictionary<string, string>> LoadedTexts = new();
     private static ConditionalWeakTable<Localization, LanguageState> LocalizationLanguages = new();
     private static readonly List<WeakReference<Localization>> LocalizationObjects = [];
@@ -101,6 +102,11 @@ public class Localizer
         {
             _patched = false;
             _harmony = null;
+            foreach (Action unsubscribe in UnsubscribePlaceholderSettings)
+            {
+                unsubscribe();
+            }
+            UnsubscribePlaceholderSettings.Clear();
             PlaceholderProcessors.Clear();
             LoadedTexts.Clear();
             LocalizationLanguages = new ConditionalWeakTable<Localization, LanguageState>();
@@ -131,7 +137,9 @@ public class Localizer
             }
         }
 
-        config.SettingChanged += (_, _) => UpdatePlaceholder();
+        EventHandler onChanged = (_, _) => UpdatePlaceholder();
+        config.SettingChanged += onChanged;
+        UnsubscribePlaceholderSettings.Add(() => config.SettingChanged -= onChanged);
         if (Localization.instance != null && LoadedTexts.ContainsKey(Localization.instance.GetSelectedLanguage()))
         {
             UpdatePlaceholder();

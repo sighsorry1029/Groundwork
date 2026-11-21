@@ -81,6 +81,7 @@ public static class CompatibilityProbe
             var framed = new ZPackage(); framed.Write(123); write(original, framed); framed.SetPos(4);
             Assert(ReferenceEquals(read(original, framed), original) && framed.GetPos() == framed.Size(), "Extension after vanilla packet prefix");
             VerifyGridPlacementSnapshot(mod);
+            VerifyPlaceholderLifetime(mod);
             HarvestSkillProbe.Run(mod, Assert);
             SeedItemProbe.Run(mod, Assert);
             PlantationsSeedProbe.Run(mod, Assert);
@@ -98,6 +99,51 @@ public static class CompatibilityProbe
             return 1;
         }
     }
+
+    private static void VerifyPlaceholderLifetime(Assembly mod)
+    {
+        var localizer = mod.GetType("LocalizationManager.Localizer", true);
+        var register = localizer.GetMethod("AddPlaceholder").MakeGenericMethod(typeof(int));
+        var unload = (Action)Delegate.CreateDelegate(typeof(Action), localizer.GetMethod("Unload"));
+        var processors = (IDictionary)AccessTools.Field(localizer, "PlaceholderProcessors").GetValue(null);
+        string folder = Path.GetDirectoryName(mod.Location);
+        AccessTools.Method(typeof(BepInEx.Paths), "SetExecutablePath").Invoke(null,
+            new object[] { Path.Combine(folder, "probe.exe"), null, null, null });
+        var config = new BepInEx.Configuration.ConfigFile(Path.Combine(folder, "placeholder.cfg"), false)
+            { SaveOnConfigSet = false };
+        var old = config.Bind("Test", "Old", 0, "Previous session");
+        var current = config.Bind("Test", "Current", 0, "Current session");
+        var other = config.Bind("Test", "Other", 0, "Second registration for the same token");
+        string Value() => ((Func<string>)((IDictionary)processors["test"])["amount"])();
+
+        // In the isolated Mono host the vanilla getter would load Unity resources.
+        var harmony = new Harmony("groundwork.test.placeholder-lifetime");
+        harmony.Patch(AccessTools.DeclaredMethod(AccessTools.TypeByName("Localization"), "Initialize"),
+            prefix: new HarmonyMethod(typeof(CompatibilityProbe), nameof(SkipLocalizationInitialization)));
+        try
+        {
+            register.Invoke(null, new object[] { "test", "amount", old, null });
+            old.Value = 1;
+            Assert(Value() == "1", "Registered placeholder reads the live config value");
+            unload();
+            unload();
+            register.Invoke(null, new object[] { "test", "amount", current, null });
+            register.Invoke(null, new object[] { "test", "amount", other, null });
+            other.Value = 2;
+            Assert(Value() == "2", "Second registration for a live token receives updates");
+            current.Value = 3;
+            Assert(Value() == "3", "Both registrations remain live within the session");
+            old.Value = 4;
+            Assert(Value() == "3", "An unloaded config cannot overwrite a newly registered placeholder");
+        }
+        finally
+        {
+            unload();
+            harmony.UnpatchSelf();
+        }
+    }
+
+    private static bool SkipLocalizationInitialization() => false;
 
     private static void VerifySeedRecipes(Assembly mod)
     {
