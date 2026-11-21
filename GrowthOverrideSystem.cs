@@ -1695,18 +1695,20 @@ internal static class GrowthOverrideSystem
 
     private static GrowthReferenceSnapshot BuildReferenceSnapshot(ZNetScene scene)
     {
-        Dictionary<string, PickableGrowthOverride> pickables =
-            new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, PlantGrowthOverride> plants =
-            new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> ambiguousPickables = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> ambiguousPlants = new(StringComparer.OrdinalIgnoreCase);
+        GrowthReferenceSnapshot snapshot = new();
+        HashSet<string> seenNames = new(StringComparer.OrdinalIgnoreCase);
         List<string> unnamedBiomeReferencePrefabs = [];
 
-        foreach (GameObject prefab in EnumerateScenePrefabs(scene))
+        foreach (GameObject prefab in GameAccess.NamedPrefabs(scene).Values
+                     .Concat(scene.m_prefabs).Concat(scene.m_nonNetViewPrefabs))
         {
+            if (prefab == null)
+            {
+                continue;
+            }
+
             string prefabName = Utils.GetPrefabName(prefab);
-            if (string.IsNullOrWhiteSpace(prefabName))
+            if (string.IsNullOrWhiteSpace(prefabName) || !seenNames.Add(prefabName))
             {
                 continue;
             }
@@ -1715,14 +1717,11 @@ internal static class GrowthOverrideSystem
                 .GetComponentsInChildren<Pickable>(includeInactive: true)
                 .Where(pickable => IsFinitePositive(pickable.m_respawnTimeMinutes))
                 .ToArray();
-            if (respawningPickables.Length > 0 &&
-                !ambiguousPickables.Contains(prefabName) &&
-                !pickables.ContainsKey(prefabName))
+            if (respawningPickables.Length > 0)
             {
                 Pickable pickable = respawningPickables[0];
                 if (respawningPickables.Skip(1).Any(other => !HasSameReferenceValues(pickable, other)))
                 {
-                    ambiguousPickables.Add(prefabName);
                     GroundworkPlugin.ModLogger.LogWarning(
                         $"Omitting Pickable prefab '{prefabName}' from " +
                         $"{PickablesReferenceFileName}: " +
@@ -1730,7 +1729,7 @@ internal static class GrowthOverrideSystem
                 }
                 else
                 {
-                    pickables.Add(prefabName, new PickableGrowthOverride
+                    snapshot.Pickables.Add(new PickableGrowthOverride
                     {
                         Prefab = prefabName,
                         RespawnMinutes = pickable.m_respawnTimeMinutes,
@@ -1758,14 +1757,11 @@ internal static class GrowthOverrideSystem
                     IsFinitePositive(plant.m_growTime) &&
                     IsFinitePositive(plant.m_growTimeMax))
                 .ToArray();
-            if (growingPlants.Length > 0 &&
-                !ambiguousPlants.Contains(prefabName) &&
-                !plants.ContainsKey(prefabName))
+            if (growingPlants.Length > 0)
             {
                 Plant plant = growingPlants[0];
                 if (growingPlants.Any(other => other.m_growTimeMax < other.m_growTime))
                 {
-                    ambiguousPlants.Add(prefabName);
                     GroundworkPlugin.ModLogger.LogWarning(
                         $"Omitting Plant prefab '{prefabName}' from " +
                         $"{PlantsReferenceFileName}: " +
@@ -1773,7 +1769,6 @@ internal static class GrowthOverrideSystem
                 }
                 else if (growingPlants.Skip(1).Any(other => !HasSameReferenceValues(plant, other)))
                 {
-                    ambiguousPlants.Add(prefabName);
                     GroundworkPlugin.ModLogger.LogWarning(
                         $"Omitting Plant prefab '{prefabName}' from " +
                         $"{PlantsReferenceFileName}: " +
@@ -1801,7 +1796,7 @@ internal static class GrowthOverrideSystem
                         }
                     }
 
-                    plants.Add(prefabName, new PlantGrowthOverride
+                    snapshot.Plants.Add(new PlantGrowthOverride
                     {
                         Prefab = prefabName,
                         GrowSecondsMin = plant.m_growTime,
@@ -1823,55 +1818,9 @@ internal static class GrowthOverrideSystem
                 $"an unnamed bit. Live restrictions remain unchanged. Examples: {examples}{suffix}");
         }
 
-        return new GrowthReferenceSnapshot
-        {
-            Pickables = pickables.Values
-                .OrderBy(entry => entry.Prefab, StringComparer.OrdinalIgnoreCase)
-                .ToList(),
-            Plants = plants.Values
-                .OrderBy(entry => entry.Prefab, StringComparer.OrdinalIgnoreCase)
-                .ToList()
-        };
-    }
-
-    private static IEnumerable<GameObject> EnumerateScenePrefabs(ZNetScene scene)
-    {
-        HashSet<string> seenNames = new(StringComparer.OrdinalIgnoreCase);
-        foreach (GameObject prefab in GameAccess.NamedPrefabs(scene).Values)
-        {
-            if (TryAddPrefabName(prefab, seenNames))
-            {
-                yield return prefab;
-            }
-        }
-
-        foreach (GameObject prefab in scene.m_prefabs)
-        {
-            if (TryAddPrefabName(prefab, seenNames))
-            {
-                yield return prefab;
-            }
-        }
-
-        foreach (GameObject prefab in scene.m_nonNetViewPrefabs)
-        {
-            if (TryAddPrefabName(prefab, seenNames))
-            {
-                yield return prefab;
-            }
-        }
-    }
-
-    private static bool TryAddPrefabName(GameObject? prefab, ISet<string> seenNames)
-    {
-        if (prefab == null)
-        {
-            return false;
-        }
-
-        string prefabName = Utils.GetPrefabName(prefab);
-        return !string.IsNullOrWhiteSpace(prefabName) &&
-               seenNames.Add(prefabName);
+        snapshot.Pickables.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Prefab, b.Prefab));
+        snapshot.Plants.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Prefab, b.Prefab));
+        return snapshot;
     }
 
     private static bool TryBuildReferenceBiomeList(
