@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using BepInEx;
+using BepInEx.Bootstrap;
 using ServerSync;
 using UnityEngine;
 using YamlDotNet.Core;
@@ -37,7 +38,7 @@ internal static class GrowthOverrideSystem
     private static TryGetBiomeDelegate? _expandWorldDataTryGetBiome;
     private static GetNatureDelegate? _expandWorldDataGetNature;
     private static bool _expandWorldDataBridgeInitialized;
-    private static bool _expandWorldDataBridgeWarningLogged;
+    private static bool _expandWorldDataQueryWarningLogged;
 
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
@@ -239,7 +240,7 @@ internal static class GrowthOverrideSystem
         _expandWorldDataTryGetBiome = null;
         _expandWorldDataGetNature = null;
         _expandWorldDataBridgeInitialized = false;
-        _expandWorldDataBridgeWarningLogged = false;
+        _expandWorldDataQueryWarningLogged = false;
         _lastAppliedNormalizedYaml = null;
         _applicationPending = false;
         _scene = null;
@@ -1075,7 +1076,7 @@ internal static class GrowthOverrideSystem
             }
             catch (Exception exception)
             {
-                LogExpandWorldDataBridgeWarning(exception);
+                LogExpandWorldDataQueryWarning(exception);
             }
         }
 
@@ -1103,7 +1104,7 @@ internal static class GrowthOverrideSystem
             }
             catch (Exception exception)
             {
-                LogExpandWorldDataBridgeWarning(exception);
+                LogExpandWorldDataQueryWarning(exception);
             }
         }
 
@@ -1119,16 +1120,20 @@ internal static class GrowthOverrideSystem
         }
 
         _expandWorldDataBridgeInitialized = true;
-        Type? managerType = Type.GetType(
-            "ExpandWorldData.BiomeManager, ExpandWorldData",
-            throwOnError: false);
-        if (managerType == null)
-        {
-            return;
-        }
-
         try
         {
+            Type? managerType = Type.GetType("ExpandWorldData.Biome.BiomeManager, ExpandWorldData", throwOnError: false)
+                                ?? Type.GetType("ExpandWorldData.BiomeManager, ExpandWorldData", throwOnError: false);
+            if (managerType == null)
+            {
+                if (Chainloader.PluginInfos.ContainsKey(GroundworkPlugin.ExpandWorldDataGuid))
+                {
+                    GroundworkPlugin.ModLogger.LogWarning(
+                        "Expand World Data biome integration is disabled for this session: BiomeManager was not found.");
+                }
+                return;
+            }
+
             MethodInfo? tryGetBiomeMethod = managerType.GetMethod(
                 "TryGetBiome",
                 BindingFlags.Public | BindingFlags.Static,
@@ -1141,36 +1146,36 @@ internal static class GrowthOverrideSystem
                 binder: null,
                 types: [typeof(Heightmap.Biome)],
                 modifiers: null);
-            if (tryGetBiomeMethod == null || getNatureMethod == null)
+            if (tryGetBiomeMethod?.ReturnType != typeof(bool) || !tryGetBiomeMethod.GetParameters()[1].IsOut ||
+                getNatureMethod?.ReturnType != typeof(Heightmap.Biome))
             {
-                LogExpandWorldDataBridgeWarning(
-                    new MissingMethodException(
-                        "ExpandWorldData.BiomeManager.TryGetBiome/GetNature was not found."));
-                return;
+                throw new MissingMethodException(managerType.FullName,
+                    "bool TryGetBiome(string, out Biome) / Biome GetNature(Biome)");
             }
 
-            _expandWorldDataTryGetBiome = (TryGetBiomeDelegate)tryGetBiomeMethod.CreateDelegate(
-                typeof(TryGetBiomeDelegate));
-            _expandWorldDataGetNature = (GetNatureDelegate)getNatureMethod.CreateDelegate(
-                typeof(GetNatureDelegate));
+            var tryGetBiome = (TryGetBiomeDelegate)tryGetBiomeMethod.CreateDelegate(typeof(TryGetBiomeDelegate));
+            var getNature = (GetNatureDelegate)getNatureMethod.CreateDelegate(typeof(GetNatureDelegate));
+            _expandWorldDataTryGetBiome = tryGetBiome;
+            _expandWorldDataGetNature = getNature;
         }
         catch (Exception exception)
         {
-            LogExpandWorldDataBridgeWarning(exception);
+            GroundworkPlugin.ModLogger.LogWarning(
+                "Expand World Data biome integration is disabled for this session: " +
+                exception.GetBaseException().Message);
         }
     }
 
-    private static void LogExpandWorldDataBridgeWarning(Exception exception)
+    private static void LogExpandWorldDataQueryWarning(Exception exception)
     {
-        if (_expandWorldDataBridgeWarningLogged)
+        if (_expandWorldDataQueryWarningLogged)
         {
             return;
         }
 
-        _expandWorldDataBridgeWarningLogged = true;
+        _expandWorldDataQueryWarningLogged = true;
         GroundworkPlugin.ModLogger.LogWarning(
-            "Expand World Data biome compatibility is unavailable; " +
-            "Custom biome lists will be retried when the bridge becomes available. " +
+            "An Expand World Data biome lookup failed. Groundwork will query it again on the next biome check. " +
             exception.GetBaseException().Message);
     }
 
