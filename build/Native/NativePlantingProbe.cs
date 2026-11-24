@@ -596,6 +596,17 @@ public static class NativePlantingProbe
                 Player.UseHotbarItem(2);
                 Check(other.m_stack == 1 && !crop.GetComponent<ZNetView>().IsValid(),
                     "Healthy crop did not mature through the native growth path");
+                // The crosshair can still read the replaced plant in this frame.
+                var hint = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Crop Hover Hint")];
+                var previousHint = hint.BoxedValue;
+                try
+                {
+                    hint.BoxedValue = Enum.Parse(hint.SettingType, "Off");
+                    string vanillaHover = crop.GetHoverText();
+                    hint.BoxedValue = Enum.Parse(hint.SettingType, "Detailed");
+                    Check(crop.GetHoverText() == vanillaHover, "Replaced plant retained growth details");
+                }
+                finally { hint.BoxedValue = previousHint; }
 
                 // Exercise the server receiver with a real character and target ZDO.
                 // This synthetic peer does not test network delivery or an actual second client.

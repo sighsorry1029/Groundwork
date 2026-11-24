@@ -799,7 +799,8 @@ internal static class FarmingSkillSystem
     internal static bool TryGetPlantRemainingGrowthSeconds(Plant plant, out float remainingSeconds)
     {
         remainingSeconds = 0f;
-        if (plant == null)
+        // Growth detaches the ZDO before Unity destroys the old hover target.
+        if (plant == null || !ZNet.instance || !TryGetPlantZdo(plant, requireOwner: false, out _))
         {
             return false;
         }

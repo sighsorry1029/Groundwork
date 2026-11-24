@@ -364,7 +364,7 @@ internal static class PathOfValheimanCompatSystem
     private static void EndAirHarvest(FarmingSkillSystem.RangePickupSuppression __state) => __state.Dispose();
 
     private static double RemainingGrowthTime(Plant plant) => FarmingSkillSystem.TryGetPlantRemainingGrowthSeconds(plant, out float seconds)
-        ? seconds : GameAccess.GrowTime(plant) - GameAccess.TimeSincePlanted(plant);
+        ? seconds : 0d;
 
     private static void CheckPlantBiome(Plant __0, Vector3 __1, ref bool __result)
     {

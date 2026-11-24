@@ -74,13 +74,19 @@ internal static class FertilizerSystem
         Vector3.Distance(player.transform.position, target.transform.position) <= player.m_maxInteractDistance &&
         PrivateArea.CheckAccess(target.transform.position, flash: false);
 
-    private static bool TryGetRemaining(Component target, ZDO zdo, out float remaining)
+    private static bool TryGetRemaining(Component target, ZDO zdo, out float remaining, out bool waitingForPlant)
     {
         remaining = 0f;
+        waitingForPlant = false;
         if (target is Plant plant)
         {
+            if (plant.m_grownPrefabs == null || plant.m_grownPrefabs.Length == 0) return false;
             double age = GameAccess.TimeSincePlanted(plant);
-            if (age < 10d || Time.time - SpawnTime(plant) <= 10f || plant.m_grownPrefabs == null || plant.m_grownPrefabs.Length == 0) return false;
+            if (age < 10d || Time.time - SpawnTime(plant) <= 10f)
+            {
+                waitingForPlant = true;
+                return false;
+            }
             plant.UpdateHealth(age);
             return plant.GetStatus() == Plant.Status.Healthy && FarmingSkillSystem.TryGetPlantRemainingGrowthSeconds(plant, out remaining);
         }
@@ -97,8 +103,10 @@ internal static class FertilizerSystem
         return true;
     }
 
-    internal static void Unavailable(Player player) => player.Message(MessageHud.MessageType.Center,
-        GroundworkLocalization.Text("groundwork_fertilizer_unavailable", "This target cannot be fertilized right now."));
+    internal static void Unavailable(Player player, bool waitingForPlant = false) => player.Message(MessageHud.MessageType.Center,
+        waitingForPlant
+            ? GroundworkLocalization.Text("groundwork_fertilizer_wait_for_plant", "Wait a moment for the plant's health check, then try fertilizing again.")
+            : GroundworkLocalization.Text("groundwork_fertilizer_unavailable", "This target cannot be fertilized right now."));
 
     internal static bool UseHotbar(Player player, int index)
     {
@@ -109,15 +117,16 @@ internal static class FertilizerSystem
         if (!target) return true;
         var view = target!.GetComponent<ZNetView>();
         if (applying || FertilizerOwnership.Waiting) return false;
+        bool waitingForPlant = false;
         if (!view || !view.IsValid())
             Unavailable(player);
         else if (view.IsOwner())
             Apply(player, target, view, item, index);
-        else if (CanReach(player, target) && TryGetRemaining(target, view.GetZDO(), out float remaining) &&
+        else if (CanReach(player, target) && TryGetRemaining(target, view.GetZDO(), out float remaining, out waitingForPlant) &&
             remaining > 0f && !float.IsInfinity(remaining))
             FertilizerOwnership.Request(player, target, view, item, index);
         else
-            Unavailable(player);
+            Unavailable(player, waitingForPlant);
         return false;
     }
 
@@ -135,9 +144,9 @@ internal static class FertilizerSystem
         try
         {
             var state = view.GetZDO();
-            if (!TryGetRemaining(target, state, out float remaining) || !(remaining > 0f) || float.IsInfinity(remaining))
+            if (!TryGetRemaining(target, state, out float remaining, out bool waitingForPlant) || !(remaining > 0f) || float.IsInfinity(remaining))
             {
-                Unavailable(player);
+                Unavailable(player, waitingForPlant);
                 return;
             }
             int before = item.m_stack;

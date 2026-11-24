@@ -145,3 +145,4 @@ groundwork_pickaxe_not_enough_resource: "Nicht genug {0} für Geländegraben x{1
 groundwork_pickaxe_floating_scale: "Größe: {0}"
 groundwork_fertilizer_tooltip: "Dünger · {0} pro Stück\nZiele auf eine wachsende Pflanze oder eine nachwachsende Sammelpflanze und drücke die Schnellzugriffstaste dieses Gegenstands. Verbraucht nur die benötigte Menge aus diesem Stapel."
 groundwork_fertilizer_unavailable: "Dieses Ziel kann gerade nicht gedüngt werden."
+groundwork_fertilizer_wait_for_plant: "Der Zustand der Pflanze wird geprüft. Versuche es gleich noch einmal mit dem Dünger."
