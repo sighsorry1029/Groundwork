@@ -45,7 +45,7 @@ internal static class CultivationSystem
     internal static List<Entry> NormalizeEntries(IEnumerable<Entry> entries)
     {
         List<Entry> result = [];
-        if (PlantEverythingCompatSystem.IsActive)
+        if (!GrowthOverrideSystem.UsesCultivationYaml)
         {
             return result;
         }
@@ -166,6 +166,9 @@ internal static class CultivationSystem
 
     internal static bool BlocksPlacement(Piece? piece)
     {
+        if (!GrowthOverrideSystem.UsesCultivationYaml && !PlantEverythingCompatSystem.IsActive &&
+            piece != null && piece.m_description == PieceDescription)
+            return true;
         if (!PathOfValheimanCompatSystem.UsesCultivation || piece == null)
             return false;
         string prefab = PrefabName(piece);
@@ -182,7 +185,7 @@ internal static class CultivationSystem
     {
         if (_cultivatorTable == null)
             return;
-        bool enabled = PathOfValheimanCompatSystem.CultivationEnabled;
+        bool enabled = GrowthOverrideSystem.UsesCultivationYaml && PathOfValheimanCompatSystem.CultivationEnabled;
         if (_appliedPlantingEnabled == enabled)
             return;
         foreach (Registration registration in Registrations.Values)

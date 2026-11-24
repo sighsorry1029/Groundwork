@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
+using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace Groundwork.Tests;
@@ -87,6 +88,7 @@ public static class CompatibilityProbe
             PlantationsSeedProbe.Run(mod, Assert);
             VerifySeedRecipes(mod);
             VerifyPlantEverythingCompatibility(mod);
+            VerifyCultivationToggle(mod);
             PathOfValheimanProbe.Run(mod, Assert);
             CraftFromProbe.Run(mod, Assert);
             System.Console.WriteLine(_checks + " original-DLL / actual Unity Mono managed checks passed.");
@@ -202,6 +204,46 @@ public static class CompatibilityProbe
         Assert(entryWithoutSeed.GetType().GetProperty("SeedDrop").GetValue(entryWithoutSeed) == null &&
                ((string[])entryWithoutSeed.GetType().GetProperty("Resources").GetValue(entryWithoutSeed)).Single() == "PT_SeedRaspberry, 1",
             "Old server files keep their original ingredient and do not claim another mod's seed roll");
+    }
+
+    private static void VerifyCultivationToggle(Assembly mod)
+    {
+        const BindingFlags statics = BindingFlags.Static | BindingFlags.NonPublic;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var growth = mod.GetType("Groundwork.GrowthOverrideSystem", true);
+        var settingField = growth.GetField("_cultivationSetting", statics);
+        var toggle = settingField.FieldType.GetGenericArguments()[0];
+        var config = new ConfigFile(Path.Combine(Path.GetDirectoryName(mod.Location), "cultivation-test.cfg"), false) { SaveOnConfigSet = false };
+        var bind = typeof(ConfigFile).GetMethods().Single(m => m.Name == "Bind" && m.IsGenericMethodDefinition &&
+            m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == typeof(ConfigDefinition));
+        var setting = (ConfigEntryBase)bind.MakeGenericMethod(toggle).Invoke(config, new object[] {
+            new ConfigDefinition("4 - Plants and Foraging", "Enable Cultivation YAML"), Enum.Parse(toggle, "On"), null });
+        var originalSetting = settingField.GetValue(null);
+        var parseFiles = growth.GetMethod("TryParseAndNormalizeFiles", statics);
+        var parseSynced = growth.GetMethod("TryParseAndNormalizeSyncedDocument", statics);
+        string Yaml(object rules) => (string)rules.GetType().GetProperty("Yaml", instance).GetValue(rules);
+        try
+        {
+            settingField.SetValue(null, setting);
+            object[] active = { "- prefab: BlueberryBush, 17", "- prefab: Carrot, 100~200",
+                "- prefab: RaspberryBush\n  resources: ['Raspberry, 7']\n  seedDrop: { item: GW_SeedRaspberry }", null, null };
+            Assert((bool)parseFiles.Invoke(null, active), "Custom cultivation and independent growth rules load together");
+            string serverDocument = Yaml(active[3]);
+            setting.BoxedValue = Enum.Parse(toggle, "Off");
+            object[] dormant = { active[0], active[1], "malformed: [", null, null };
+            Assert((bool)parseFiles.Invoke(null, dormant), "Invalid dormant cultivation file does not block the host");
+            string filtered = Yaml(dormant[3]);
+            Assert(filtered.Contains("BlueberryBush, 17") && filtered.Contains("Carrot, 100~200") && !filtered.Contains("RaspberryBush"),
+                "Turning off filters only cultivation from the published document");
+            object[] incoming = { serverDocument, null, null };
+            Assert((bool)parseSynced.Invoke(null, incoming) && Yaml(incoming[1]) == filtered,
+                "Client with setting off ignores recipes even when the previous full document arrives");
+            setting.BoxedValue = Enum.Parse(toggle, "On");
+            Assert((bool)parseSynced.Invoke(null, incoming) && Yaml(incoming[1]) == serverDocument &&
+                   serverDocument.Contains("Raspberry, 7") && serverDocument.Contains("GW_SeedRaspberry"),
+                "Re-enabling restores the same server costs and seed rules");
+        }
+        finally { settingField.SetValue(null, originalSetting); }
     }
 
     private static void VerifyPlantEverythingCompatibility(Assembly mod)

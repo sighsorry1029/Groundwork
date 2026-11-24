@@ -87,7 +87,7 @@ internal static class CultivationSeedSystem
     private static bool TryGet(Pickable target, out Drop drop)
     {
         drop = null!;
-        if (ByPlant.Count == 0 || target == null || PlantEverythingCompatSystem.IsActive ||
+        if (ByPlant.Count == 0 || target == null || !GrowthOverrideSystem.UsesCultivationYaml ||
             (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CanCoordinateSeedDrops)) return false;
         ZNetView? view = GameAccess.PickableView(target);
         return view != null && view.IsValid() && ByPlant.TryGetValue(view.GetZDO().GetPrefab(), out drop) &&

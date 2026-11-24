@@ -21,6 +21,8 @@ PoV's separate `PT_wild_*` planting recipes are suppressed while Groundwork supp
 
 **Wild sowing is a setting, not the Cuttings node.** Groundwork does not require a personal Cuttings unlock to use a recipe. Cuttings controls PoV's seed drops. Adding a seed cost makes seed possession a requirement, and those seeds can also be obtained from other players. Turning off Cuttings does not delete seeds players already own.
 
+With Groundwork's `Enable Cultivation YAML` set to `Off`, both sets of forage planting recipes stay hidden even when Wild sowing is enabled. Cuttings uses PoV's usual seed rewards.
+
 If **PlantEverything** is installed, Groundwork's existing PlantEverything handoff takes precedence: Groundwork does not load or generate `cultivation.yml`, and this YAML gate does not take over PoV's recipes. This does not add new PlantEverything–PoV coordination.
 
 ## Optional PoV seed ingredients

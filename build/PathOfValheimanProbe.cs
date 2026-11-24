@@ -357,6 +357,17 @@ internal static class PathOfValheimanProbe
             Call("RefreshPlantingAvailability");
             assert(_menuRefreshes == refreshed, "Unchanged setting does not rebuild UI");
 
+            var yamlGate = mod.GetType("Groundwork.GrowthOverrideSystem", true).GetProperty("UsesCultivationYaml", Static).GetGetMethod(true);
+            var disableYaml = AccessTools.DeclaredMethod(typeof(PathOfValheimanProbe), nameof(CultivationOff));
+            fixtures.Patch(yamlGate, prefix: new HarmonyMethod(disableYaml));
+            Call("RefreshPlantingAvailability");
+            sync.Invoke(null, null);
+            assert((bool)Call("BlocksPlacement", piece) && (bool)Call("BlocksPlacement", _povPiece) &&
+                   table.m_pieces.Count == 0 && _wildTable.m_pieces.Count == 0 && setting.Value,
+                "Groundwork YAML off blocks both planting routes while PoV Wild sowing remains on");
+            fixtures.Unpatch(yamlGate, disableYaml);
+            Call("RefreshPlantingAvailability");
+
             setting.Value = false;
             assert(!Enabled() && (bool)Call("BlocksPlacement", piece), "Placement closes immediately before the next UI refresh");
             Call("RefreshPlantingAvailability");
@@ -407,6 +418,7 @@ internal static class PathOfValheimanProbe
         }
     }
 
+    private static bool CultivationOff(ref bool __result) { __result = false; return false; }
     private static bool WildTable(ref PieceTable __result) { __result = _wildTable; return false; }
     private static bool CountMenuRefresh() { _menuRefreshes++; return false; }
     private static bool CultivationPrefabName(UnityEngine.Component __0, ref string __result)

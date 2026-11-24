@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text;
 using BepInEx;
 using BepInEx.Bootstrap;
+using BepInEx.Configuration;
 using ServerSync;
 using UnityEngine;
 using YamlDotNet.Core;
@@ -62,6 +63,9 @@ internal static class GrowthOverrideSystem
         new(StringComparer.OrdinalIgnoreCase);
 
     private static GroundworkPlugin? _owner;
+    private static ConfigEntry<GroundworkPlugin.Toggle>? _cultivationSetting;
+    internal static bool UsesCultivationYaml =>
+        !PlantEverythingCompatSystem.IsActive && _cultivationSetting?.Value != GroundworkPlugin.Toggle.Off;
     private static ConfigSync? _configSync;
     private static CustomSyncedValue<string>? _syncedYaml;
     private static FileSystemWatcher? _watcher;
@@ -215,6 +219,8 @@ internal static class GrowthOverrideSystem
         _configSync.SourceOfTruthChanged += OnSourceOfTruthChanged;
         _syncedYaml = new CustomSyncedValue<string>(configSync, SyncedYamlIdentifier, "");
         _syncedYaml.ValueChanged += OnSyncedYamlChanged;
+        _cultivationSetting = GroundworkPlugin.Settings.Farming.EnableCultivationYaml;
+        _cultivationSetting.SettingChanged += OnCultivationSettingChanged;
         RefreshAuthority(force: true);
     }
 
@@ -222,6 +228,12 @@ internal static class GrowthOverrideSystem
     {
         StopSceneRefreshCoroutine();
         DisposeWatcher();
+
+        if (_cultivationSetting != null)
+        {
+            _cultivationSetting.SettingChanged -= OnCultivationSettingChanged;
+            _cultivationSetting = null;
+        }
 
         if (_syncedYaml != null)
         {
@@ -268,7 +280,7 @@ internal static class GrowthOverrideSystem
                 break;
             case AuthorityMode.SyncedOnly:
                 DisposeWatcher();
-                ApplySyncedYamlText(
+                ApplyGrowthDocument(
                     _syncedYaml?.Value ?? "",
                     "server-synced growth configuration");
                 GroundworkPlugin.ModLogger.LogInfo("Groundwork growth YAML authority mode: SyncedOnly.");
@@ -543,8 +555,7 @@ internal static class GrowthOverrideSystem
             ApplyFileTexts(
                 File.ReadAllText(PickablesOverrideFilePath),
                 File.ReadAllText(PlantsOverrideFilePath),
-                PlantEverythingCompatSystem.IsActive ? "[]" : File.ReadAllText(CultivationFilePath),
-                publish: true,
+                UsesCultivationYaml ? File.ReadAllText(CultivationFilePath) : "[]",
                 $"{PickablesOverrideFilePath}, {PlantsOverrideFilePath}, and {CultivationFilePath}");
         }
         catch (Exception exception)
@@ -556,11 +567,28 @@ internal static class GrowthOverrideSystem
         }
     }
 
+    private static void OnCultivationSettingChanged(object sender, EventArgs args)
+    {
+        if (PlantEverythingCompatSystem.IsActive) return;
+        if (_authorityMode == AuthorityMode.LocalFiles && UsesLocalAuthorityFiles())
+        {
+            // Disabling must still work when an unrelated edit on disk has a parse error.
+            if (!UsesCultivationYaml && _lastAppliedNormalizedYaml != null)
+                ApplyGrowthDocument(_lastAppliedNormalizedYaml, "last applied growth configuration", publish: true);
+            else
+                ReloadFromDiskAndSync();
+        }
+        else
+        {
+            OnSyncedYamlChanged();
+        }
+    }
+
     private static void OnSyncedYamlChanged()
     {
         if (_authorityMode == AuthorityMode.SyncedOnly)
         {
-            ApplySyncedYamlText(
+            ApplyGrowthDocument(
                 _syncedYaml?.Value ?? "",
                 "server-synced growth configuration");
         }
@@ -581,7 +609,7 @@ internal static class GrowthOverrideSystem
         string fileName = Path.GetFileName(path);
         return fileName.Equals(PickablesOverrideFileName, StringComparison.OrdinalIgnoreCase) ||
                fileName.Equals(PlantsOverrideFileName, StringComparison.OrdinalIgnoreCase) ||
-               !PlantEverythingCompatSystem.IsActive &&
+               UsesCultivationYaml &&
                fileName.Equals(CultivationFileName, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -589,7 +617,6 @@ internal static class GrowthOverrideSystem
         string pickablesYaml,
         string plantsYaml,
         string cultivationYaml,
-        bool publish,
         string source)
     {
         if (!TryParseAndNormalizeFiles(
@@ -603,20 +630,25 @@ internal static class GrowthOverrideSystem
             return;
         }
 
-        if (!TryApplyParsedRules(rules!, source))
+        ApplyRules(rules!, source, publish: true);
+    }
+
+    private static void ApplyRules(NormalizedGrowthRules rules, string source, bool publish)
+    {
+        if (!TryApplyParsedRules(rules, source))
         {
             return;
         }
 
         if (publish &&
             _syncedYaml != null &&
-            !string.Equals(_syncedYaml.Value ?? "", rules!.Yaml, StringComparison.Ordinal))
+            !string.Equals(_syncedYaml.Value ?? "", rules.Yaml, StringComparison.Ordinal))
         {
-            _syncedYaml.AssignLocalValue(rules!.Yaml);
+            _syncedYaml.AssignLocalValue(rules.Yaml);
         }
     }
 
-    private static void ApplySyncedYamlText(string yamlText, string source)
+    private static void ApplyGrowthDocument(string yamlText, string source, bool publish = false)
     {
         if (!TryParseAndNormalizeSyncedDocument(
                 yamlText,
@@ -627,7 +659,7 @@ internal static class GrowthOverrideSystem
             return;
         }
 
-        TryApplyParsedRules(rules!, source);
+        ApplyRules(rules!, source, publish);
     }
 
     private static bool TryApplyParsedRules(NormalizedGrowthRules rules, string source)
@@ -687,9 +719,9 @@ internal static class GrowthOverrideSystem
             List<PlantGrowthEntry> plants = DeserializeRootSequence<PlantGrowthEntry>(
                 plantsYaml,
                 PlantsOverrideFileName);
-            List<CultivationSystem.Entry> cultivation = PlantEverythingCompatSystem.IsActive
-                ? []
-                : DeserializeRootSequence<CultivationSystem.Entry>(cultivationYaml, CultivationFileName);
+            List<CultivationSystem.Entry> cultivation = UsesCultivationYaml
+                ? DeserializeRootSequence<CultivationSystem.Entry>(cultivationYaml, CultivationFileName)
+                : [];
             rules = NormalizeEntries(pickables, plants, cultivation);
             return true;
         }
@@ -1959,7 +1991,7 @@ internal static class GrowthOverrideSystem
                 DefaultPlantsOverrideTemplate());
         }
 
-        if (!PlantEverythingCompatSystem.IsActive && !File.Exists(CultivationFilePath))
+        if (UsesCultivationYaml && !File.Exists(CultivationFilePath))
         {
             File.WriteAllText(CultivationFilePath, CultivationSystem.DefaultTemplate());
         }

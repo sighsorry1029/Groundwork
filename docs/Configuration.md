@@ -4,6 +4,8 @@ Groundwork keeps its BepInEx settings in `BepInEx/config/sighsorry.Groundwork.cf
 
 ## Cultivator recipes
 
+The server-synced `Enable Cultivation YAML` setting under `4 - Plants and Foraging` defaults to `On`. Switch it off to stop new forage planting and seed drops from `cultivation.yml`. Existing plantings still regrow and can be harvested, and seeds already collected stay in inventories. Switch it back on to apply the current file. Ordinary crops and saplings keep their usual planting rules.
+
 Edit `cultivation.yml` to choose which respawning forage plants appear in the Cultivator menu. This example charges 30 mushrooms and 15 resin to plant one mushroom on cultivated ground in any of the three listed biomes.
 
 ```yaml
