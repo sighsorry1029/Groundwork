@@ -87,6 +87,7 @@ public static class NativePlantingProbe
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("TerrainAlternativeCosts", f => f.TerrainAlternativeCosts()),
             ("CuisineSoils", f => f.CuisineSoils()),
+            ("PieceDescriptionPages", f => f.PieceDescriptionPages()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
@@ -94,7 +95,7 @@ public static class NativePlantingProbe
         bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
         {
-            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils") continue;
+            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils" && test.Name != "PieceDescriptionPages") continue;
             if (test.Name == "CuisineSoils" && !Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine")) continue;
             Fixture fixture = null;
             IEnumerator steps = null;
@@ -856,6 +857,61 @@ public static class NativePlantingProbe
                 Check(!bush.GetPicked() && !map.IsCultivated(position), "Re-tilled forage did not ripen and consume soil");
             }
             finally { setting.BoxedValue = previous; }
+            yield break;
+        }
+
+        internal IEnumerator PieceDescriptionPages()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var pager = plugin.GetType().Assembly.GetType("Groundwork.PieceDescriptionPager", true);
+            var setting = plugin.Config[new BepInEx.Configuration.ConfigDefinition("1 - General", "Scrollable Piece Descriptions")];
+            var hud = Hud.instance;
+            var body = hud.m_pieceDescription;
+            var nativeSetup = AccessTools.DeclaredMethod(typeof(Hud), "SetupPieceInfo");
+            var target = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces
+                .m_pieces.First(go => go && go.name == "cultivate_v2").GetComponent<Piece>();
+            var saved = setting.BoxedValue;
+            var desc = target.m_description;
+            var opened = new List<GameObject>();
+            try
+            {
+                for (var t = body.transform; t; t = t.parent)
+                    if (!t.gameObject.activeSelf) { opened.Add(t.gameObject); t.gameObject.SetActive(true); }
+                Canvas.ForceUpdateCanvases();
+                setting.SetSerializedValue("Off");
+                nativeSetup.Invoke(hud, new object[] { target });
+                bool originalAuto = body.enableAutoSizing;
+                var originalOverflow = body.overflowMode;
+                target.m_description = string.Join("\n", Enumerable.Range(1, 16).Select(i => $"<color=orange>Soil bonus</color> {i}"));
+                setting.SetSerializedValue("On");
+                nativeSetup.Invoke(hud, new object[] { target });
+                var bar = (RectTransform)body.transform.Find("Groundwork_DescriptionScroll");
+                Check(!body.enableAutoSizing && body.fontSize == 16f && body.textInfo.pageCount > 1 && bar && bar.gameObject.activeSelf &&
+                    bar.sizeDelta.x == 2f && body.text.Contains("<color=orange>") && body.pageToDisplay == 1,
+                    "Native piece description did not retain rich text and paginate at 16");
+                var view = pager.GetField("current", Static).GetValue(null);
+                pager.GetMethod("TurnPage", Instance).Invoke(view, new object[] { -1f });
+                nativeSetup.Invoke(hud, new object[] { target });
+                Check(body.pageToDisplay == 2 && ((RectTransform)bar.GetChild(0)).anchorMax.y < 1f, "HUD refresh lost the current page");
+                var shortPiece = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<Piece>();
+                var shortOriginal = shortPiece.m_description;
+                try
+                {
+                    shortPiece.m_description = "Short.";
+                    nativeSetup.Invoke(hud, new object[] { shortPiece });
+                    Check(body.pageToDisplay == 1 && !bar.gameObject.activeSelf, $"Short description retained previous layout: '{body.text}', page {body.pageToDisplay}/{body.textInfo.pageCount}, body {body.rectTransform.rect}");
+                }
+                finally { shortPiece.m_description = shortOriginal; }
+                setting.SetSerializedValue("Off");
+                nativeSetup.Invoke(hud, new object[] { target });
+                Check(body.enableAutoSizing == originalAuto && body.overflowMode == originalOverflow, "Disabling pager did not restore native settings");
+            }
+            finally
+            {
+                target.m_description = desc;
+                setting.BoxedValue = saved;
+                foreach (var obj in opened) if (obj) obj.SetActive(false);
+            }
             yield break;
         }
 

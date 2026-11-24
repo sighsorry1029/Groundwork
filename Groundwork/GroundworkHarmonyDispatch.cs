@@ -226,6 +226,7 @@ internal static class HudUpdateGroundworkPatch
     private static void Postfix(Hud __instance)
     {
         TerrainToolRangeSystem.UpdateAimHeightHud(__instance);
+        PieceDescriptionPager.PollWheel();
     }
 }
 
@@ -233,8 +234,9 @@ internal static class HudUpdateGroundworkPatch
 internal static class HudSetupPieceInfoGroundworkPatch
 {
     [HarmonyBefore("sighsorry.CraftFrom.Building", PathOfValheimanCompatSystem.PluginGuid)]
-    private static void Prefix(Piece? piece, out PieceDescriptionState? __state)
+    private static void Prefix(ref Piece? piece, Piece? ___m_hoveredPiece, out PieceDescriptionState? __state)
     {
+        PieceDescriptionPager.ChooseDisplay(___m_hoveredPiece, ref piece);
         __state = piece != null ? new PieceDescriptionState(piece, piece.m_description) : null;
         if (Player.m_localPlayer) TerrainToolRangeSystem.AlternativesFor(piece)?.Refresh(Player.m_localPlayer);
         TerrainToolRangeSystem.AppendPieceDescription(piece);
@@ -242,7 +244,11 @@ internal static class HudSetupPieceInfoGroundworkPatch
     }
 
     [HarmonyAfter(TerrainCostProviders.AzuGuid)]
-    private static void Postfix(Hud __instance, Piece? piece) => TerrainCostHud.Show(__instance, piece);
+    private static void Postfix(Hud __instance, Piece? piece)
+    {
+        TerrainCostHud.Show(__instance, piece);
+        PieceDescriptionPager.Show(__instance, piece);
+    }
 
     private static void Finalizer(PieceDescriptionState? __state)
     {
@@ -311,6 +317,10 @@ internal static class CameraZoomInputSuppressionSystem
 [HarmonyPatch(typeof(ZInput), nameof(ZInput.GetMouseScrollWheel))]
 internal static class ZInputGetMouseScrollWheelGroundworkPatch
 {
+    private static void Postfix(ref float __result)
+    {
+        if (PieceDescriptionPager.ConsumeWheel(__result)) __result = 0f;
+    }
     private static bool Prefix(ref float __result)
     {
         if (MassPlantingSystem.ShouldBlockPlayerUpdateMouseScrollWheel())
