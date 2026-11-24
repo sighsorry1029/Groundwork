@@ -10,7 +10,13 @@ namespace Groundwork;
 internal static class FertilizerSystem
 {
     internal const string FileName = "fertilizer.yml";
-    internal const string DefaultYaml = "# Seconds of growth or regrowth advanced per item from the selected hotbar stack.\nPukeberries: 1000\nRottenMeat: 500\n";
+    internal const string DefaultYaml =
+        "# Seconds of growth or regrowth advanced per item from the selected hotbar stack.\n" +
+        "Pukeberries: 1000\n" +
+        "RottenMeat: 500\n" +
+        "# Optional FineDining items\n" +
+        "FineDining_RottenProduce: 500\n" +
+        "FineDining_RottenFood: 1000\n";
     private static readonly IDeserializer Parser = new DeserializerBuilder().WithDuplicateKeyChecking().Build();
     private static Dictionary<string, int> rules = new(StringComparer.Ordinal);
     internal static bool Enabled => GroundworkPlugin.Settings.Farming.EnableFertilizer?.Value == GroundworkPlugin.Toggle.On;
