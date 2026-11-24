@@ -7,6 +7,7 @@ namespace Groundwork;
 
 internal sealed class CultivatorMenuHint : MonoBehaviour
 {
+    private const float MouseIconSize = 44f;
     private static CultivatorMenuHint? _instance;
     private RectTransform _tabs = null!;
     private TextMeshProUGUI _text = null!;
@@ -49,10 +50,11 @@ internal sealed class CultivatorMenuHint : MonoBehaviour
     {
         _tabs = tabs;
         var area = (RectTransform)transform;
-        area.anchorMin = Vector2.zero;
-        area.anchorMax = Vector2.one;
-        area.offsetMin = new Vector2(40f, 0f);
-        area.offsetMax = new Vector2(-40f, 0f);
+        // The Q/E keycaps sit eight canvas units above the tab container's midline.
+        area.anchorMin = new Vector2(0f, 0.5f);
+        area.anchorMax = new Vector2(1f, 0.5f);
+        area.sizeDelta = new Vector2(-80f, MouseIconSize);
+        area.anchoredPosition = new Vector2(0f, 8f);
 
         _icon = new GameObject("RemoveKey", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         _icon.transform.SetParent(area, false);
@@ -61,7 +63,7 @@ internal sealed class CultivatorMenuHint : MonoBehaviour
         var iconRect = _icon.rectTransform;
         iconRect.anchorMin = iconRect.anchorMax = iconRect.pivot = new Vector2(0f, 0.5f);
         iconRect.anchoredPosition = Vector2.zero;
-        iconRect.sizeDelta = new Vector2(18f, 23f);
+        iconRect.sizeDelta = new Vector2(MouseIconSize, MouseIconSize);
 
         var label = new GameObject("Action", typeof(RectTransform));
         label.transform.SetParent(area, false);
@@ -70,7 +72,7 @@ internal sealed class CultivatorMenuHint : MonoBehaviour
         _text.fontSharedMaterial = template.fontSharedMaterial;
         _text.spriteAsset = template.spriteAsset;
         _text.color = template.color;
-        _text.fontSize = 16f;
+        _text.fontSize = 24f;
         _text.alignment = TextAlignmentOptions.MidlineLeft;
         _text.overflowMode = TextOverflowModes.Ellipsis;
         _text.textWrappingMode = TextWrappingModes.NoWrap;
@@ -125,7 +127,7 @@ internal sealed class CultivatorMenuHint : MonoBehaviour
             : GroundworkLocalization.Text("groundwork_uproot_hint", "Uproot planted forage");
         _text.text = showMouse ? action : (Localization.instance?.Localize(binding) ?? binding) + "  " + action;
         float inset = gamepad ? 32f : 0f;
-        if (showMouse) inset += 22f;
+        if (showMouse) inset += MouseIconSize;
         _text.rectTransform.offsetMin = new Vector2(inset, 0f);
     }
 

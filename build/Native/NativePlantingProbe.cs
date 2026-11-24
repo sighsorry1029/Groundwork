@@ -577,11 +577,26 @@ public static class NativePlantingProbe
                 string wild = Localization.instance.Localize("$groundwork_uproot_hint_wild");
                 Check(label.enabled && label.text == planted && icon.enabled && icon.sprite.name == "mouse3_icon",
                     "Default remove binding did not use the middle-click sprite and planted-only tip");
+                Canvas.ForceUpdateCanvases();
+                var navKey = header.Find("InputHelp/MK hints/Right/Text").GetComponent<TMPro.TMP_Text>();
+                navKey.ForceMeshUpdate(true);
+                float navHeight = navKey.textBounds.size.y;
+                var iconRect = icon.GetPixelAdjustedRect();
+                float iconScale = Mathf.Min(iconRect.width / icon.sprite.rect.width, iconRect.height / icon.sprite.rect.height);
+                float visibleMouseHeight = iconScale * icon.sprite.textureRect.height;
+                Check(navHeight > 0f && label.fontSize > navKey.fontSize && visibleMouseHeight > navHeight,
+                    "The uproot text and middle-click icon must both be larger than the menu navigation letters");
+                var iconBox = icon.rectTransform;
+                Check(label.rectTransform.TransformPoint(label.rectTransform.rect.min).x >= iconBox.TransformPoint(iconBox.rect.max).x,
+                    "Uproot text overlaps the enlarged mouse icon");
                 prefabs.BoxedValue = "Pickable_Thistle";
                 toggle.BoxedValue = Enum.Parse(toggle.SettingType, "On");
                 yield return null;
                 yield return null;
                 Check(label.text == wild, "Open menu did not show enabled wild targets");
+                label.ForceMeshUpdate();
+                Check(!label.isTextTruncated && label.preferredWidth <= label.rectTransform.rect.width &&
+                    label.preferredHeight <= label.rectTransform.rect.height, "The longer uproot hint does not fit in the menu header");
                 prefabs.BoxedValue = "";
                 yield return null;
                 yield return null;
