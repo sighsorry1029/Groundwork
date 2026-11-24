@@ -274,7 +274,7 @@ internal static class TerrainToolRangeSystem
             return;
         }
 
-        ApplyCurrentCostToPiece(rule);
+        if (rule.Alternatives == null) ApplyCurrentCostToPiece(rule);
         if (!rule.RangeEnabled)
         {
             return;
@@ -461,6 +461,12 @@ internal static class TerrainToolRangeSystem
             {
                 continue;
             }
+            if (config.UseAlternativeCost && !piece.GetComponentInChildren<TerrainOp>(true) &&
+                !piece.GetComponentInChildren<TerrainModifier>(true))
+            {
+                WarnOnce($"non_terrain_or:{piece.name}", $"Ignoring cost.or on '{piece.name}': alternative costs apply to terrain operations.");
+                continue;
+            }
 
             if (!state.OriginalCosts.ContainsKey(piece))
             {
@@ -546,8 +552,13 @@ internal static class TerrainToolRangeSystem
             return;
         }
 
-        rule.Piece.m_resources = BuildScaledRequirements(rule.BaseRequirements, rule.GetMaterialCostMultiplier(GetCurrentRange(rule)));
+        var rows = BuildScaledRequirements(rule.BaseRequirements, rule.GetMaterialCostMultiplier(GetCurrentRange(rule)));
+        if (rule.Alternatives != null) rule.Alternatives.SetPrices(rows);
+        else rule.Piece.m_resources = rows;
     }
+
+    internal static TerrainAlternativeCost? AlternativesFor(Piece? piece) =>
+        piece && RulesByPiece.TryGetValue(piece!, out var rule) ? rule.Alternatives : null;
 
     private static Piece.Requirement[] BuildScaledRequirements(Piece.Requirement[] baseRequirements, float multiplier)
     {
@@ -2801,6 +2812,7 @@ internal static class TerrainToolRangeSystem
             PiecePrefabName = config.PiecePrefabName;
             Piece = piece;
             BaseRequirements = baseRequirements;
+            if (config.UseAlternativeCost) Alternatives = new TerrainAlternativeCost(piece);
             RangeEnabled = config.RangeEnabled;
             BaseRange = baseRange;
             MinRange = minRange;
@@ -2818,6 +2830,8 @@ internal static class TerrainToolRangeSystem
         internal Piece Piece { get; }
 
         internal Piece.Requirement[] BaseRequirements { get; }
+
+        internal TerrainAlternativeCost? Alternatives { get; }
 
         internal bool RangeEnabled { get; }
 

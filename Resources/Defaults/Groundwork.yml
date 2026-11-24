@@ -2,6 +2,13 @@
 # Root keys are tool item prefab names and child keys are exact piece prefab names from that tool's PieceTable.
 # `Pickaxe: terrainDig` is a generic pseudo-entry for pickaxe primary terrain digging.
 # `cost` replaces the base material cost shown in the build menu.
+# To pay with any ONE material, replace a terrain piece's cost block with:
+#     cost:
+#       or:
+#         Resin: 3
+#         BoneFragments: 2
+#         Pukeberries: 1
+#         RottenMeat: 1
 # `range` lets the configured range modifier hotkey + mouse wheel adjust TerrainOp radii while that piece is selected.
 # Cost scaling formula: multiplier = 1 + max(0, (selectedRange / vanilla representative range)^2 - 1) * factor.
 # Pickaxe terrainDig uses radiusMax/depthMax scale caps and scales extra stamina/durability like radius^2 * depth.

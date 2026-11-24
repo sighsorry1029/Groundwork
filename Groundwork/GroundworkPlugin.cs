@@ -23,6 +23,7 @@ namespace Groundwork;
 [BepInDependency(ZenBeehiveGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(ExpandWorldDataGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(CraftFromCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(TerrainCostProviders.AzuGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public class GroundworkPlugin : BaseUnityPlugin
 {
     internal const string ModName = "Groundwork";
@@ -117,6 +118,7 @@ public class GroundworkPlugin : BaseUnityPlugin
             Assembly assembly = Assembly.GetExecutingAssembly();
             _harmony.PatchAll(assembly);
             CraftFromCompatSystem.Initialize(_harmony);
+            TerrainCostProviders.Initialize();
 
             Config.Save();
         }
@@ -142,6 +144,8 @@ public class GroundworkPlugin : BaseUnityPlugin
         RunShutdownStep(nameof(GrowthOverrideSystem), GrowthOverrideSystem.Shutdown);
         RunShutdownStep(nameof(CultivationSystem), CultivationSystem.Shutdown);
         RunShutdownStep(nameof(CultivatorMenuHint), CultivatorMenuHint.Clear);
+        RunShutdownStep(nameof(TerrainCostHud), TerrainCostHud.Clear);
+        RunShutdownStep(nameof(TerrainCostProviders), TerrainCostProviders.Clear);
         RunShutdownStep(nameof(GroundworkSeedItems), GroundworkSeedItems.Shutdown);
         RunShutdownStep(nameof(PlantationsSeedCompat), PlantationsSeedCompat.Shutdown);
         RunShutdownStep(nameof(PickedVisualSystem), PickedVisualSystem.Shutdown);

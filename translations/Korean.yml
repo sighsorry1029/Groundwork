@@ -84,3 +84,4 @@ groundwork_fertilizer_tooltip: "비료 · 1개당 {0} 단축\n자라는 식물�
 groundwork_fertilizer_unavailable: "지금은 이 대상에 비료를 줄 수 없습니다."
 groundwork_forage_needs_soil: "다시 수확하려면 이 식물 아래의 땅을 경작하세요."
 groundwork_fertilizer_wait_for_plant: "식물의 성장 상태를 확인 중입니다. 잠시 후 다시 비료를 주세요."
+groundwork_cost_or: "또는"

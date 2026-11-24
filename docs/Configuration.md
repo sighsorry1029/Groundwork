@@ -134,6 +134,23 @@ PickaxeBlackMetal:
 
 For a terrain piece, `cost` replaces its material recipe. Use `cost: {}` for a free recipe. Set `range.default` to choose a starting radius within the limits. Cost factors scale the extra materials, stamina, or durability used above the base range. A factor of 0 keeps that cost at its base value.
 
+To pay with **one** of several materials, put the choices under `cost.or`. For example, to change the Cultivator's Cultivate action, replace its existing `cost` block and keep its `range` settings:
+
+```yaml
+Cultivator:
+  cultivate_v2:
+    cost:
+      or:
+        Resin: 3
+        BoneFragments: 2
+        Pukeberries: 1
+        RottenMeat: 1
+```
+
+Each choice scales with the selected radius. Groundwork first looks for a material you can pay for entirely from your inventory, scanning slots from top left to bottom right. Stacks of the same material count together. If none qualifies, Groundwork checks the choices in YAML order using your inventory and storage accessible to CraftFrom or AzuCraftyBoxes. The storage mod handles withdrawals. The build menu shows the selected material first with a gold border and separates the choices with “or”. If you cannot afford any choice, none is highlighted.
+
+Use positive whole numbers under `or`. Put all alternatives inside that one block. Listing materials directly under `cost` still requires every listed material.
+
 A pickaxe starts at ×1. `radiusMax` and `depthMax` cap its radius and depth separately. Only stamina and durability scale. A specific pickaxe inherits omitted fields from `Pickaxe` and can set its own `range.enabled`.
 
 Level Ground uses your standing height. Hold **Shift** as you click to use the height you aim at. This also applies to Paved Road when `Paved Road Smooth Height` is on. [Terrain costs](https://i.ibb.co/whdVzJdg/Screenshot-2026-06-16-020402.png) · [Terrain grid demo](https://i.ibb.co/RT1YXGnY/Video-Project-3-1.gif) · [Pickaxe digging demo](https://i.ibb.co/W42y4ZqG/Video-Project-2.gif)

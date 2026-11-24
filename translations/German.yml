@@ -150,3 +150,4 @@ groundwork_fertilizer_tooltip: "Dünger · {0} pro Stück\nZiele auf eine wachse
 groundwork_fertilizer_unavailable: "Dieses Ziel kann gerade nicht gedüngt werden."
 groundwork_forage_needs_soil: "Bestelle den Boden, damit diese Pflanze wieder reifen kann."
 groundwork_fertilizer_wait_for_plant: "Der Zustand der Pflanze wird geprüft. Versuche es gleich noch einmal mit dem Dünger."
+groundwork_cost_or: "oder"

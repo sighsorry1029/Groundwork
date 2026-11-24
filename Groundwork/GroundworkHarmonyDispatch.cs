@@ -94,6 +94,7 @@ internal static class PlayerTryPlacePieceGroundworkPatch
 {
     private static bool Prefix(Player __instance, Piece piece, ref bool __result)
     {
+        if (TerrainToolRangeSystem.AlternativesFor(piece) is { Rows.Length: 0 }) { __result = false; return false; }
         TerrainToolRangeSystem.BeginTryPlacePiece(__instance, piece);
         return MassPlantingSystem.TryInterceptPlace(__instance, piece, ref __result);
     }
@@ -228,12 +229,17 @@ internal static class HudUpdateGroundworkPatch
 [HarmonyPatch(typeof(Hud), "SetupPieceInfo")]
 internal static class HudSetupPieceInfoGroundworkPatch
 {
+    [HarmonyBefore("sighsorry.CraftFrom.Building", PathOfValheimanCompatSystem.PluginGuid)]
     private static void Prefix(Piece? piece, out PieceDescriptionState? __state)
     {
         __state = piece != null ? new PieceDescriptionState(piece, piece.m_description) : null;
+        if (Player.m_localPlayer) TerrainToolRangeSystem.AlternativesFor(piece)?.Refresh(Player.m_localPlayer);
         TerrainToolRangeSystem.AppendPieceDescription(piece);
         MassPlantingSystem.AppendPieceDescription(piece);
     }
+
+    [HarmonyAfter(TerrainCostProviders.AzuGuid)]
+    private static void Postfix(Hud __instance, Piece? piece) => TerrainCostHud.Show(__instance, piece);
 
     private static void Finalizer(PieceDescriptionState? __state)
     {

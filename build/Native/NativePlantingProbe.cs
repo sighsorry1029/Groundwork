@@ -85,12 +85,15 @@ public static class NativePlantingProbe
             ("SoilAtMaturity", f => f.SoilAtMaturity()),
             ("SoilFootprint", f => f.SoilFootprint()),
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
+            ("TerrainAlternativeCosts", f => f.TerrainAlternativeCosts()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
         int passed = 0;
+        bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
         {
+            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts") continue;
             Fixture fixture = null;
             IEnumerator steps = null;
             Exception failure = null;
@@ -238,22 +241,7 @@ public static class NativePlantingProbe
         {
             Check(Chainloader.PluginInfos.TryGetValue("sighsorry.Groundwork", out var info), "Groundwork plugin was not loaded");
             var assembly = info.Instance.GetType().Assembly;
-            compatibility = assembly.GetType("Groundwork.CraftFromCompatSystem", true);
-            Check(Equals(compatibility.GetMethod("ValidateContract", Static).Invoke(null, null), true), "Groundwork's material contract is not active");
-            foreach (MethodInfo target in new[]
-            {
-                AccessTools.DeclaredMethod(typeof(Player), nameof(Player.HaveRequirements), new[] { typeof(Piece), typeof(Player.RequirementMode) }),
-                AccessTools.DeclaredMethod(typeof(Player), nameof(Player.PlacePiece), new[] { typeof(Piece), typeof(Vector3), typeof(Quaternion), typeof(bool), typeof(bool) })
-            })
-                Check(Harmony.GetPatchInfo(target)?.Transpilers.Any(p => p.PatchMethod.DeclaringType == compatibility) == true,
-                    "Groundwork's native " + target.Name + " material hook was not installed");
-            mass = assembly.GetType("Groundwork.MassPlantingSystem", true);
-            pendingType = mass.GetNestedType("PendingPlantPlacement", BindingFlags.NonPublic);
-            pendingField = mass.GetField("_pendingPlantPlacement", Static);
-            request = compatibility.GetMethod("Request", Static);
-            execute = (Action<Action, Func<bool>, Action>)Delegate.CreateDelegate(typeof(Action<Action, Func<bool>, Action>), compatibility.GetMethod("ExecutePlacement", Static));
-            catalog = typeof(API).Assembly.GetType("CraftFrom.ChestCatalog", true);
-            authority = typeof(API).Assembly.GetType("CraftFrom.ChestAuthority", true);
+            if (Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom")) InitializeCraftFrom(assembly);
             // Keep synthetic fixtures outside the streamed player zones alive
             // during completion/owner-wait frames; native ZDO/inventory/RPC code
             // still runs. Restore the original scene flag after every case.
@@ -275,11 +263,31 @@ public static class NativePlantingProbe
             Chest.m_checkGuardStone = false;
             Chest.m_privacy = Container.PrivacySetting.Public;
             Box.RemoveAll();
-            Invalidate();
+            if (catalog != null) Invalidate();
             fixturePatches.Patch(AccessTools.DeclaredPropertyGetter(typeof(PlatformManager), nameof(PlatformManager.DistributionPlatform)),
                 postfix: new HarmonyMethod(typeof(NativePlantingProbe), nameof(SupplyHeadlessIdentity)));
             log("GW_CFC_PLATFORM synthetic local identity only inside fixture PlacePiece; original creation, creator writes and effects retained");
             log("GW_CFC_PREFAB " + prefab.name + " resource=" + input.name);
+        }
+
+        private void InitializeCraftFrom(Assembly assembly)
+        {
+            compatibility = assembly.GetType("Groundwork.CraftFromCompatSystem", true);
+            Check(Equals(compatibility.GetMethod("ValidateContract", Static).Invoke(null, null), true), "Groundwork's material contract is not active");
+            foreach (MethodInfo target in new[]
+            {
+                AccessTools.DeclaredMethod(typeof(Player), nameof(Player.HaveRequirements), new[] { typeof(Piece), typeof(Player.RequirementMode) }),
+                AccessTools.DeclaredMethod(typeof(Player), nameof(Player.PlacePiece), new[] { typeof(Piece), typeof(Vector3), typeof(Quaternion), typeof(bool), typeof(bool) })
+            })
+                Check(Harmony.GetPatchInfo(target)?.Transpilers.Any(p => p.PatchMethod.DeclaringType == compatibility) == true,
+                    "Groundwork's native " + target.Name + " material hook was not installed");
+            mass = assembly.GetType("Groundwork.MassPlantingSystem", true);
+            pendingType = mass.GetNestedType("PendingPlantPlacement", BindingFlags.NonPublic);
+            pendingField = mass.GetField("_pendingPlantPlacement", Static);
+            request = compatibility.GetMethod("Request", Static);
+            execute = (Action<Action, Func<bool>, Action>)Delegate.CreateDelegate(typeof(Action<Action, Func<bool>, Action>), compatibility.GetMethod("ExecutePlacement", Static));
+            catalog = typeof(API).Assembly.GetType("CraftFrom.ChestCatalog", true);
+            authority = typeof(API).Assembly.GetType("CraftFrom.ChestAuthority", true);
         }
 
         private GameObject Spawn(GameObject prefab, Vector3 position)
@@ -362,6 +370,136 @@ public static class NativePlantingProbe
             }
         }
 
+        // Supply a valid raycast result on the headless fixture. Keep the native
+        // placement, payment and all provider patches on those methods intact.
+        private static bool TerrainGhost(Player __instance)
+        {
+            if (!creating || __instance != Player.m_localPlayer) return true;
+            var ghost = (GameObject)AccessTools.Field(typeof(Player), "m_placementGhost").GetValue(__instance);
+            ghost.SetActive(true);
+            ghost.transform.position = __instance.transform.position + Vector3.right * 2f;
+            AccessTools.Field(typeof(Player), "m_placementStatus").SetValue(__instance, Player.PlacementStatus.Valid);
+            return false;
+        }
+
+        internal IEnumerator TerrainAlternativeCosts()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.GetType();
+            var apply = plugin.GetMethod("ApplyYamlText", Static);
+            string original = System.IO.File.ReadAllText((string)plugin.GetField("TerrainToolsYamlFilePath", Static).GetValue(null));
+            var table = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces;
+            Piece Find(string name) => table.m_pieces.Single(p => p.name == name).GetComponent<Piece>();
+            var ground = Find("cultivate_v2");
+            var other = Find("replant_v2");
+            var resin = ObjectDB.instance.GetItemPrefab("Resin").GetComponent<ItemDrop>();
+            var bones = ObjectDB.instance.GetItemPrefab("BoneFragments").GetComponent<ItemDrop>();
+            var known = (HashSet<string>)AccessTools.Field(typeof(Player), "m_knownMaterial").GetValue(Player);
+            var opened = new List<GameObject>();
+            var addStack = AccessTools.DeclaredMethod(typeof(Inventory), "AddItem",
+                new[] { typeof(ItemDrop.ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) });
+            void AddAt(Inventory inventory, ItemDrop prefab, int amount, int x, int y)
+            {
+                var item = prefab.m_itemData.Clone();
+                item.m_dropPrefab = prefab.gameObject;
+                item.m_stack = amount;
+                item.m_worldLevel = (byte)Game.m_worldLevel;
+                known.Add(item.m_shared.m_name);
+                Check((bool)addStack.Invoke(inventory, new object[] { item, amount, x, y, false }), "Could not add inventory stack at the given slot");
+            }
+            int Count(Inventory inventory, ItemDrop item) => inventory.CountItems(item.m_itemData.m_shared.m_name);
+            void Click()
+            {
+                creating = true;
+                try
+                {
+                    AccessTools.Field(typeof(Player), "m_lastToolUseTime").SetValue(Player, -9999f);
+                    AccessTools.Field(typeof(Player), "m_placePressedTime").SetValue(Player, Time.time);
+                    AccessTools.Method(typeof(Player), "UpdatePlacement").Invoke(Player, new object[] { true, 0.016f });
+                }
+                finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+            }
+            IEnumerator Refresh()
+            {
+                yield return new WaitForSecondsRealtime(0.35f);
+                // Exercise the same selection and drawing path as the build HUD.
+                AccessTools.Method(typeof(Hud), "SetupPieceInfo").Invoke(Hud.instance, new object[] { ground });
+            }
+            try
+            {
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2: &rule\n    cost:\n      or:\n        Resin: 3\n        BoneFragments: 2\n        Pukeberries: 1\n        RottenMeat: 1\n  replant_v2: *rule\n" });
+                Check(ground.m_resources.Length == 1 && other.m_resources.Length == 1, "Aliased alternative fee became free");
+                var tool = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>();
+                AddAt(Bag, tool, 1, 7, 0);
+                AddAt(Bag, resin, 3, 0, 1);
+                AddAt(Bag, bones, 1, 4, 0);
+                AddAt(Bag, bones, 1, 5, 1);
+                Check(Player.EquipItem(Bag.GetAllItems().Single(i => i.m_dropPrefab == tool.gameObject)) &&
+                      Player.SetSelectedPiece(ground), "Could not select Cultivate");
+                AccessTools.Method(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
+                fixturePatches.Patch(AccessTools.Method(typeof(Player), "UpdatePlacementGhost"),
+                    prefix: new HarmonyMethod(typeof(Fixture), nameof(TerrainGhost)));
+                Hud.CloseBuildUi();
+                yield return Refresh();
+                Check(ground.m_resources.Single().m_resItem == bones, "An affordable later inventory row won over the first slot");
+                var panel = Hud.instance.m_requirementItems[0].transform.parent;
+                // The dedicated fixture has no interactive camera to open SelectedInfo.
+                for (var node = panel; node != null; node = node.parent)
+                    if (!node.gameObject.activeSelf) { opened.Add(node.gameObject); node.gameObject.SetActive(true); }
+                AccessTools.Method(typeof(Hud), "SetupPieceInfo").Invoke(Hud.instance, new object[] { ground });
+                var overlay = panel.parent.Find("Groundwork_TerrainAlternatives");
+                var card = overlay?.GetChild(0);
+                var border = card?.Find("Selected cost");
+                Check(overlay && overlay.gameObject.activeInHierarchy && border && border.gameObject.activeSelf &&
+                    card.Find("res_icon").GetComponent<UnityEngine.UI.Image>().sprite == bones.m_itemData.GetIcon() &&
+                    overlay.GetComponentsInChildren<TMPro.TMP_Text>().Count(t => t.text == Localization.instance.Localize("$groundwork_cost_or")) == 3 &&
+                    border.childCount == 4 && ((RectTransform)border.GetChild(0)).sizeDelta.x == 2f,
+                    "HUD did not show the payable material first with its border and three localized separators");
+                Click();
+                Check(Count(Bag, bones) == 0 && Count(Bag, resin) == 3, "Bag payment changed the other material or charged incorrectly");
+                Bag.RemoveItem(resin.m_itemData.m_shared.m_name, 2);
+                AddAt(Box, resin, 2, 0, 0);
+                AddAt(Box, bones, 2, 1, 0);
+                if (catalog != null) Invalidate();
+                yield return Refresh();
+                bool storage = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom") || Chainloader.PluginInfos.ContainsKey("Azumatt.AzuCraftyBoxes");
+                if (!storage)
+                {
+                    Check(!Player.HaveRequirements(ground, Player.RequirementMode.CanBuild), "Vanilla counted inaccessible chest stock");
+                    Click();
+                    Check(Count(Bag, resin) == 1 && Count(Box, resin) == 2, "An unaffordable vanilla attempt spent material");
+                    yield break;
+                }
+                Check(ground.m_resources.Single().m_resItem == resin, "Chest fallback did not follow YAML order");
+                Click();
+                Check(Count(Bag, resin) == 0 && Count(Box, resin) == 0 && Count(Box, bones) == 2,
+                    "Split payment failed or charged the second chest candidate");
+                yield return Refresh();
+                Check(ground.m_resources.Single().m_resItem == bones, "Chest-only candidate was not selected");
+                Click();
+                Check(Count(Box, bones) == 0, "Chest-only payment failed");
+                AddAt(Bag, resin, 1, 0, 0);
+                AddAt(Box, bones, 1, 0, 0);
+                if (catalog != null) Invalidate();
+                yield return Refresh();
+                Check(!Player.HaveRequirements(ground, Player.RequirementMode.CanBuild), "Different materials were combined");
+                Check(!border.gameObject.activeSelf, "HUD highlighted an unaffordable material");
+                Click();
+                Check(Count(Bag, resin) == 1 && Count(Box, bones) == 1, "An unaffordable placement consumed material");
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost:\n      or: {Resin: 3, BoneFragments: 2}\n    range: {enabled: true, min: 1, max: 8, default: 8, materialCostFactor: 1}\n" });
+                Check(ground.m_resources.Single().m_amount > 3, "Alternative cost did not scale with the selected terrain radius");
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost:\n      or: {}\n" });
+                Check(!Player.HaveRequirements(ground, Player.RequirementMode.CanBuild) && !Player.TryPlacePiece(ground), "Empty alternatives allowed free terrain");
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost: {Resin: 3, BoneFragments: 2}\n" });
+                Check(ground.m_resources.Length == 2 && !Player.HaveRequirements(ground, Player.RequirementMode.CanBuild), "Flat cost stopped requiring both materials");
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost: {}\n" });
+                Check(ground.m_resources.Length == 0 && Player.HaveRequirements(ground, Player.RequirementMode.CanBuild), "Explicit free cost was blocked");
+            }
+            finally
+            {
+                foreach (var node in opened) if (node) node.SetActive(false);
+                apply.Invoke(null, new object[] { original });
+            }
+        }
         internal IEnumerator CultivationSeedRecipes()
         {
             var path = System.IO.Path.Combine(Paths.ConfigPath, "Groundwork", "cultivation.yml");

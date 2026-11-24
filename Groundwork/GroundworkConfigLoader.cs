@@ -76,8 +76,9 @@ internal static class GroundworkConfigLoader
                 {
                     ToolPrefabName = normalizedToolPrefabName,
                     PiecePrefabName = piecePrefabName.Trim(),
-                    Cost = cost,
-                    HasCostOverride = raw.Cost != null,
+                    Cost = raw.Alternatives ?? cost.ToArray(),
+                    UseAlternativeCost = raw.Alternatives != null,
+                    HasCostOverride = raw.Cost != null || raw.Alternatives != null,
                     RangeEnabled = range?.Enabled == true,
                     HasRangeEnabled = range?.Enabled.HasValue == true,
                     MinRange = Math.Max(0.1f, range?.Min ?? 0f),
@@ -138,13 +139,26 @@ internal static class GroundworkConfigLoader
 
                 try
                 {
-                    Dictionary<string, TerrainToolPieceConfig> pieceConfigs =
-                        DeserializeYamlNode<Dictionary<string, TerrainToolPieceConfig>>(mapping)
-                        ?? new Dictionary<string, TerrainToolPieceConfig>();
-                    parsed[rootKey] = pieceConfigs.ToDictionary(
-                        pieceEntry => pieceEntry.Key,
-                        pieceEntry => pieceEntry.Value,
-                        StringComparer.OrdinalIgnoreCase);
+                    var configs = new Dictionary<string, TerrainToolPieceConfig>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var piece in mapping.Children)
+                    {
+                        if (piece.Key is not YamlScalarNode { Value: { } name } || piece.Value is not YamlMappingNode fields)
+                            continue;
+                        if (fields.Children.TryGetValue("cost", out var cost) && cost is YamlMappingNode costs &&
+                            costs.Children.TryGetValue("or", out var choices))
+                        {
+                            // A piece or its cost can be shared by a YAML anchor; leave the source tree intact.
+                            var remainingFields = new YamlMappingNode(fields.Children.Where(f => f.Key is not YamlScalarNode { Value: "cost" }));
+                            var config = DeserializeYamlNode<TerrainToolPieceConfig>(remainingFields) ?? new TerrainToolPieceConfig();
+                            config.Alternatives = ReadAlternatives(costs, choices);
+                            if (config.Alternatives.Length == 0)
+                                GroundworkPlugin.ModLogger.LogWarning($"Invalid cost.or in '{rootKey}:{name}'. Expected one or more item names with positive costs. Placement disabled.");
+                            configs.Add(name, config);
+                        }
+                        else if (DeserializeYamlNode<TerrainToolPieceConfig>(fields) is { } config)
+                            configs.Add(name, config);
+                    }
+                    parsed[rootKey] = configs;
                 }
                 catch (Exception entryException)
                 {
@@ -159,6 +173,21 @@ internal static class GroundworkConfigLoader
             GroundworkPlugin.ModLogger.LogError($"Failed to parse Groundwork.yml: {exception.Message}");
             return false;
         }
+    }
+
+    private static KeyValuePair<string, int>[] ReadAlternatives(YamlMappingNode costs, YamlNode choices)
+    {
+        if (costs.Children.Count != 1 || choices is not YamlMappingNode mapping) return [];
+        var result = new List<KeyValuePair<string, int>>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in mapping.Children)
+        {
+            string? name = (row.Key as YamlScalarNode)?.Value?.Trim();
+            if (string.IsNullOrEmpty(name) || !seen.Add(name!) || row.Value is not YamlScalarNode value ||
+                !int.TryParse(value.Value, out int amount) || amount <= 0) return [];
+            result.Add(new KeyValuePair<string, int>(name!, amount));
+        }
+        return result.ToArray();
     }
 
     private static string LoadDefaultTerrainToolsYaml()
@@ -185,6 +214,7 @@ internal static class GroundworkConfigLoader
 
 internal sealed class TerrainToolPieceConfig
 {
+    internal KeyValuePair<string, int>[]? Alternatives { get; set; }
     public Dictionary<string, int>? Cost { get; set; }
 
     public TerrainToolRangeConfig? Range { get; set; }
@@ -219,7 +249,9 @@ internal sealed class NormalizedTerrainToolConfig
 
     public bool HasCostOverride { get; set; }
 
-    public Dictionary<string, int> Cost { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public KeyValuePair<string, int>[] Cost { get; set; } = Array.Empty<KeyValuePair<string, int>>();
+
+    public bool UseAlternativeCost { get; set; }
 
     public bool RangeEnabled { get; set; }
 
