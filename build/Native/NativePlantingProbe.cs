@@ -83,6 +83,7 @@ public static class NativePlantingProbe
             ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
             ("FertilizerHotbar", f => f.FertilizerHotbar()),
             ("SoilAtMaturity", f => f.SoilAtMaturity()),
+            ("SoilFootprint", f => f.SoilFootprint()),
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
@@ -662,7 +663,9 @@ public static class NativePlantingProbe
                 Spawn(carrot, position).GetComponent<Plant>().Grow();
                 FinishFrame();
                 Check(map.IsCultivated(position), "Disabled soil depletion changed terrain");
-                setting.BoxedValue = Enum.Parse(setting.SettingType, "On");
+                setting.SetSerializedValue("On");
+                Check(Convert.ToInt32(setting.BoxedValue) == 1 && setting.GetSerializedValue() == "On",
+                    "Existing On configuration did not round-trip as the single-cell mode");
                 var first = Spawn(carrot, position).GetComponent<Plant>();
                 var second = Spawn(carrot, position + Vector3.right * 0.1f).GetComponent<Plant>();
                 first.Grow();
@@ -696,6 +699,130 @@ public static class NativePlantingProbe
                 UpdateBush();
                 FinishFrame();
                 Check(!bush.GetPicked() && !map.IsCultivated(position), "Re-tilled forage did not ripen and consume soil");
+            }
+            finally { setting.BoxedValue = previous; }
+            yield break;
+        }
+
+        internal IEnumerator SoilFootprint()
+        {
+            var setting = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config[
+                new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Deplete Soil On Maturity")];
+            var previous = setting.BoxedValue;
+            var zones = ZoneSystem.instance.m_zonePrefab;
+            var template = zones.GetComponentInChildren<Heightmap>();
+            float scale = template.m_scale;
+            float size = template.m_width * scale;
+            var southwest = ZoneSystem.GetZonePos(ZoneSystem.GetZone(point + Vector3.right * 400f));
+            var maps = new List<Heightmap>();
+            for (int z = 0; z <= 1; z++)
+            for (int x = 0; x <= 1; x++)
+            {
+                var center = southwest + new Vector3(x, 0, z) * size;
+                var map = Heightmap.FindHeightmap(center);
+                if (!map) map = Spawn(zones, center).GetComponentInChildren<Heightmap>();
+                map.Poke();
+                if (!TerrainComp.FindTerrainCompiler(center)) spawned.Add(map.GetAndCreateTerrainCompiler().gameObject);
+                maps.Add(map);
+            }
+            // The NE corner of the footprint is a texel shared by all four maps.
+            var origin = southwest + new Vector3(1f, 0f, 1f) * (size / 2f - 0.75f * scale);
+            Vector3 At(int x, int z) => origin + new Vector3(x, 0, z) * scale;
+            var carrot = ZNetScene.instance.GetPrefab("sapling_carrot");
+            var operation = AccessTools.DeclaredMethod(typeof(TerrainComp), "DoOperation");
+            var flush = mass.Assembly.GetType("Groundwork.SoilDepletion", true).GetMethod("Flush", Static);
+            void TerrainPaint(Vector3 where, TerrainModifier.PaintType paint, float radius)
+            {
+                var brush = new TerrainOp.Settings { m_paintCleared = true, m_paintType = paint, m_halfOffset = false,
+                    m_paintStrength = 1f, m_paintExp = 1f, m_paintRadius = radius * scale };
+                foreach (var map in maps)
+                {
+                    var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+                    operation.Invoke(compiler, new object[] { where, Vector3.zero, brush });
+                    map.Poke(0, true);
+                }
+            }
+            void Grow(int x, int z)
+            {
+                var grown = Spawn(carrot, At(x, z)).GetComponent<Plant>().Grow();
+                Check(grown, "Fixture crop did not mature");
+                spawned.Add(grown);
+            }
+            void Finish()
+            {
+                AccessTools.DeclaredMethod(typeof(ZDOMan), "SendDestroyed").Invoke(ZDOMan.instance, null);
+                flush.Invoke(null, null);
+                foreach (var map in maps) map.Poke(0, true);
+            }
+            void CheckCell(int x, int z, Func<Color, bool> matches)
+            {
+                int copies = 0;
+                foreach (var map in maps)
+                {
+                    map.WorldToVertexMask(At(x, z), out int col, out int row);
+                    if (col < 0 || row < 0 || col > map.m_width || row > map.m_width) continue;
+                    var color = map.GetPaintMask(col, row);
+                    Check(matches(color), $"Wrong soil at offset ({x},{z}) on map {map.transform.position}, color {color}");
+                    copies++;
+                }
+                Check(copies == (x == 1 ? 2 : 1) * (z == 1 ? 2 : 1), "Missing terrain seam copy");
+            }
+            bool Tilled(Color c) => c.g > 0.5f;
+            bool Dark(Color c) => Mathf.Abs(c.r - 0.6f) < 0.005f && Mathf.Abs(c.g - 127f / 255f) < 0.002f && c.b < 0.005f;
+            try
+            {
+                setting.SetSerializedValue("ThreeByThree");
+                TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
+                Grow(0, 0);
+                Finish();
+                for (int z = -2; z <= 2; z++)
+                for (int x = -2; x <= 2; x++)
+                    CheckCell(x, z, Math.Abs(x) <= 1 && Math.Abs(z) <= 1 ? Dark : Tilled);
+
+                TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
+                TerrainPaint(At(0, -1), TerrainModifier.PaintType.Paved, 0.25f);
+                var paving = maps[0].GetPaintMask(At(0, -1));
+                Check(!Tilled(paving) && !Dark(paving), "Fixture did not prepare a paved neighbor");
+                Spawn(carrot, At(-1, 1));
+                Spawn(carrot.GetComponent<Plant>().m_grownPrefabs[0], At(0, 1));
+                State(Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), At(1, 1))).Set("Groundwork.Cultivation.Planted", true);
+                Grow(0, 0);
+                Grow(1, 0);
+                Finish();
+                CheckCell(-1, 1, Tilled);
+                CheckCell(0, 1, Tilled);
+                CheckCell(1, 1, Tilled);
+                CheckCell(0, -1, c => c == paving);
+                CheckCell(0, 0, Dark);
+                CheckCell(1, 0, Dark);
+                CheckCell(2, 0, Dark);
+
+                // A notice for the diagonally adjacent terrain compiler is in range only in 3×3 mode.
+                var peer = new ZNetPeer(null, false) { m_uid = UnresponsiveOwner };
+                var receiver = flush.DeclaringType.GetMethod("Receive", Static);
+                var remove = AccessTools.DeclaredMethod(typeof(ZDOMan), "HandleDestroyedZDO");
+                var diagonalTerrain = State(TerrainComp.FindTerrainCompiler(maps[3].transform.position));
+                foreach (var mode in new[] { "On", "ThreeByThree" })
+                {
+                    setting.SetSerializedValue(mode);
+                    TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
+                    var source = State(Spawn(carrot, origin));
+                    source.SetOwner(UnresponsiveOwner);
+                    var packet = new ZPackage();
+                    packet.Write(source.m_uid);
+                    packet.Write(diagonalTerrain.m_uid);
+                    packet.Write(source.GetOwner());
+                    packet.Write(source.OwnerRevision);
+                    packet.Write(0L);
+                    packet.Write(ZNet.instance.GetTimeSeconds() + 6d);
+                    packet.SetPos(0);
+                    receiver.Invoke(null, new object[] { peer, packet });
+                    Finish();
+                    CheckCell(0, 0, Tilled);
+                    remove.Invoke(ZDOMan.instance, new object[] { source.m_uid });
+                    Finish();
+                    CheckCell(0, 0, mode == "On" ? Tilled : Dark);
+                }
             }
             finally { setting.BoxedValue = previous; }
             yield break;

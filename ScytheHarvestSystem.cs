@@ -158,6 +158,12 @@ internal static class ScytheHarvestSystem
             return false;
         }
 
+        ZNetView? nview = pickable.GetComponentInParent<ZNetView>();
+        return IsCultivatedPickablePrefab(nview != null ? nview.gameObject : pickable.gameObject);
+    }
+
+    internal static bool IsCultivatedPickablePrefab(GameObject prefabRoot)
+    {
         ZNetScene? scene = ZNetScene.instance;
         if (scene == null)
         {
@@ -170,8 +176,6 @@ internal static class ScytheHarvestSystem
             RefreshCultivatedPickables(scene);
         }
 
-        ZNetView? nview = pickable.GetComponentInParent<ZNetView>();
-        GameObject prefabRoot = nview != null ? nview.gameObject : pickable.gameObject;
         return CultivatedPickablePrefabNames.Contains(Utils.GetPrefabName(prefabRoot));
     }
 

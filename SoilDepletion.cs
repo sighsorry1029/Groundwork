@@ -9,11 +9,12 @@ namespace Groundwork;
 internal static class SoilDepletion
 {
     private const string Notice = "Groundwork.SoilMatured.1";
-    private static readonly Dictionary<ZDOID, (long Owner, float Deadline)> Removals = new();
+    private static readonly Dictionary<ZDOID, (long Owner, float Deadline, int Radius)> Removals = new();
     private sealed class LastCycle { public long Cycle; }
     private static ConditionalWeakTable<Pickable, LastCycle> ForageCycles = new();
-    private static readonly List<Vector3> Positions = new();
-    private static readonly Dictionary<Heightmap, HashSet<Vector2i>> Pending = new();
+    private static readonly List<(Vector3 Position, int Radius)> Positions = new();
+    // A center takes precedence when several maturities touch the same cell in one frame.
+    private static readonly Dictionary<Heightmap, Dictionary<Vector2i, bool>> Pending = new();
     private static readonly List<Heightmap> Maps = new();
     private static readonly HashSet<Vector2s> Sectors = new();
     private static readonly List<ZDO> Objects = new();
@@ -45,7 +46,13 @@ internal static class SoilDepletion
             AccessTools.DeclaredMethod(typeof(TerrainComp), "Save", [typeof(bool)]));
     }
 
-    private static bool Enabled => GroundworkPlugin.Settings.Farming.DepleteSoilOnMaturity?.Value == GroundworkPlugin.Toggle.On;
+    private static int Radius => GroundworkPlugin.Settings.Farming.DepleteSoilOnMaturity?.Value switch
+    {
+        GroundworkPlugin.SoilDepletionMode.On => 0,
+        GroundworkPlugin.SoilDepletionMode.ThreeByThree => 1,
+        _ => -1
+    };
+    private static bool Enabled => Radius >= 0;
 
     internal static bool NeedsCultivation(Pickable forage)
     {
@@ -110,19 +117,18 @@ internal static class SoilDepletion
         {
             var position = source.GetPosition();
             var primary = Heightmap.FindHeightmap(position);
-            if (!primary || !primary.IsCultivated(position)) return;
-            Maps.Clear();
-            Heightmap.FindHeightmap(position, primary.m_scale * 0.5f, Maps);
+            int radius = Radius;
+            if (radius < 0 || !primary || !primary.IsCultivated(position)) return;
+            FindMaps(position, primary.m_scale, radius);
             foreach (var map in Maps)
             {
-                map.WorldToVertexMask(position, out int x, out int y);
-                if (x < 0 || y < 0 || x > map.m_width || y > map.m_width) continue;
+                if (!OverlapsFootprint(map, position, radius, out _, out _)) continue;
                 var compiler = map.GetAndCreateTerrainCompiler();
                 var view = compiler.GetComponent<ZNetView>();
                 if (!view || !view.IsValid() || !view.HasOwner()) continue;
                 if (view.IsOwner())
                 {
-                    Accept(source, cycle);
+                    Accept(source, cycle, radius);
                     continue;
                 }
                 var net = ZNet.instance;
@@ -145,7 +151,8 @@ internal static class SoilDepletion
 
     private static void Receive(ZNetPeer peer, ZPackage packet)
     {
-        if (!Enabled || !peer.IsReady() || packet.Size() != 50 || !ZNet.instance || !ZNetScene.instance ||
+        int radius = Radius;
+        if (radius < 0 || !peer.IsReady() || packet.Size() != 50 || !ZNet.instance || !ZNetScene.instance ||
             !ZoneSystem.instance || ZDOMan.instance == null) return;
         var net = ZNet.instance;
         if (!net.IsServer() && peer != net.GetServerPeer()) return;
@@ -170,9 +177,9 @@ internal static class SoilDepletion
         if (!terrainPrefab || !terrainPrefab.TryGetComponent<TerrainComp>(out _)) return;
         var zoneMap = ZoneSystem.instance.m_zonePrefab.GetComponentInChildren<Heightmap>();
         var delta = terrain.GetPosition() - source.GetPosition();
-        float limit = (zoneMap.m_width + 1) * zoneMap.m_scale * 0.5f;
+        float limit = ((zoneMap.m_width + 1) * 0.5f + radius) * zoneMap.m_scale;
         if (Mathf.Abs(delta.x) > limit || Mathf.Abs(delta.z) > limit) return;
-        if (terrain.IsOwner()) Accept(source, cycle);
+        if (terrain.IsOwner()) Accept(source, cycle, radius);
         else if (net.IsServer() && terrain.GetOwner() != author)
         {
             var recipient = net.GetPeer(terrain.GetOwner());
@@ -180,13 +187,13 @@ internal static class SoilDepletion
         }
     }
 
-    private static void Accept(ZDO source, long cycle)
+    private static void Accept(ZDO source, long cycle, int radius)
     {
         if (cycle == 0)
         {
             // The notice precedes vanilla's removal message on the same reliable connection.
             // Only the actual removal of this same owner's crop can spend its soil.
-            Removals[source.m_uid] = (source.GetOwner(), Time.realtimeSinceStartup + 10f);
+            Removals[source.m_uid] = (source.GetOwner(), Time.realtimeSinceStartup + 10f, radius);
             return;
         }
         var instance = ZNetScene.instance.FindInstance(source.m_uid);
@@ -194,42 +201,60 @@ internal static class SoilDepletion
         var receipt = ForageCycles.GetValue(forage, static _ => new LastCycle());
         if (receipt.Cycle == cycle) return;
         receipt.Cycle = cycle;
-        Positions.Add(source.GetPosition());
+        Positions.Add((source.GetPosition(), radius));
     }
 
     [HarmonyPatch(typeof(ZDOMan), "HandleDestroyedZDO")]
     private static class CropRemoved
     {
-        private static void Prefix(ZDOMan __instance, ZDOID uid, out Vector3? __state)
+        private static void Prefix(ZDOMan __instance, ZDOID uid, out (Vector3 Position, int Radius)? __state)
         {
             __state = null;
             if (!Removals.TryGetValue(uid, out var notice)) return;
             Removals.Remove(uid);
             var crop = __instance.GetZDO(uid);
             if (Enabled && crop != null && crop.GetOwner() == notice.Owner && Time.realtimeSinceStartup <= notice.Deadline)
-                __state = crop.GetPosition();
+                __state = (crop.GetPosition(), notice.Radius);
         }
 
-        private static void Postfix(ZDOMan __instance, ZDOID uid, Vector3? __state)
+        private static void Postfix(ZDOMan __instance, ZDOID uid, (Vector3 Position, int Radius)? __state)
         {
             if (__state.HasValue && __instance.GetZDO(uid) == null) Positions.Add(__state.Value);
         }
     }
 
-    private static void Queue(Vector3 position)
+    private static void FindMaps(Vector3 position, float scale, int radius)
+    {
+        Maps.Clear();
+        Heightmap.FindHeightmap(position, scale * (radius + 0.5f), Maps);
+    }
+
+    private static bool OverlapsFootprint(Heightmap map, Vector3 position, int radius, out int x, out int y)
+    {
+        map.WorldToVertexMask(position, out x, out y);
+        return x >= -radius && x <= map.m_width + radius && y >= -radius && y <= map.m_width + radius;
+    }
+
+    private static void Queue(Vector3 position, int radius)
     {
         var primary = Heightmap.FindHeightmap(position);
+        // A terrain owner at a seam may only have the neighboring map loaded.
+        if (!primary && ZoneSystem.instance) primary = ZoneSystem.instance.m_zonePrefab.GetComponentInChildren<Heightmap>();
         if (!primary) return;
-        Maps.Clear();
-        Heightmap.FindHeightmap(position, primary.m_scale * 0.5f, Maps);
+        FindMaps(position, primary.m_scale, radius);
         foreach (var map in Maps)
         {
-            map.WorldToVertexMask(position, out int x, out int y);
-            if (x < 0 || y < 0 || x > map.m_width || y > map.m_width) continue;
+            if (!OverlapsFootprint(map, position, radius, out int x, out int y)) continue;
             var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
             if (!compiler || !compiler.IsOwner()) continue;
             if (!Pending.TryGetValue(map, out var cells)) Pending.Add(map, cells = new());
-            cells.Add(new Vector2i(x, y));
+            for (int row = Math.Max(0, y - radius); row <= Math.Min(map.m_width, y + radius); ++row)
+            for (int col = Math.Max(0, x - radius); col <= Math.Min(map.m_width, x + radius); ++col)
+            {
+                var cell = new Vector2i(col, row);
+                bool center = col == x && row == y;
+                if (center || !cells.ContainsKey(cell)) cells[cell] = center;
+            }
         }
         Maps.Clear();
     }
@@ -247,28 +272,29 @@ internal static class SoilDepletion
         if (Positions.Count == 0) return;
         try
         {
-            if (!Enabled || ZDOMan.instance == null || !ZNetScene.instance) return;
-            foreach (var position in Positions) Queue(position);
+            int radius = Radius;
+            if (radius < 0 || ZDOMan.instance == null || !ZNetScene.instance) return;
+            foreach (var entry in Positions) Queue(entry.Position, Math.Min(radius, entry.Radius));
             foreach (var pair in Pending)
             {
                 var map = pair.Key;
                 if (!map) continue;
                 var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
                 if (!compiler || !compiler.IsOwner()) continue;
-                ExcludeGrowingPlants(map, pair.Value);
-                if (pair.Value.Count != 0) Paint(compiler, map, pair.Value);
+                ExcludeOccupiedCells(map, pair.Value);
+                if (pair.Value.Count != 0) Paint(compiler, map, pair.Value.Keys);
             }
         }
         catch (Exception error) { Warn(error); }
         finally { Positions.Clear(); Maps.Clear(); Pending.Clear(); Sectors.Clear(); Objects.Clear(); }
     }
 
-    private static void ExcludeGrowingPlants(Heightmap map, HashSet<Vector2i> cells)
+    private static void ExcludeOccupiedCells(Heightmap map, Dictionary<Vector2i, bool> cells)
     {
         // Query only the sectors that contain these texels, once per batch. A border
         // texel can be shared by plants rooted on opposite sides of a zone boundary.
         Sectors.Clear();
-        foreach (var cell in cells)
+        foreach (var cell in cells.Keys)
         {
             var corner = map.VertexMaskToWorld(cell.x, cell.y);
             Sectors.Add(ZoneSystem.GetZone(corner));
@@ -282,14 +308,16 @@ internal static class SoilDepletion
         {
             map.WorldToVertexMask(state.GetPosition(), out int x, out int y);
             var cell = new Vector2i(x, y);
-            if (!cells.Contains(cell)) continue;
+            if (!cells.TryGetValue(cell, out bool center)) continue;
             var prefab = ZNetScene.instance.GetPrefab(state.GetPrefab());
-            if (prefab && prefab.TryGetComponent<Plant>(out var plant) && plant.m_needCultivatedGround)
+            if (!prefab) continue;
+            if ((prefab.TryGetComponent<Plant>(out var plant) && (!center || plant.m_needCultivatedGround)) ||
+                (!center && (state.GetBool(CultivationSystem.PlantedKey) || ScytheHarvestSystem.IsCultivatedPickablePrefab(prefab))))
                 cells.Remove(cell);
         }
     }
 
-    private static void Paint(TerrainComp compiler, Heightmap map, HashSet<Vector2i> cells)
+    private static void Paint(TerrainComp compiler, Heightmap map, Dictionary<Vector2i, bool>.KeyCollection cells)
     {
         TerrainData.CheckLoad(compiler);
         var modified = TerrainData.Modified(compiler);

@@ -62,7 +62,15 @@ The Farming entry in the Skills tab shows which Groundwork bonuses are enabled. 
 
 ## Growth and respawn
 
-`Deplete Soil On Maturity` is a server-synced option, off by default. When a crop that needs cultivated ground matures, the soil directly under it turns to dark grass. Groundwork-planted forage with `cultivatedGroundOnly: true` also uses up its soil each time it ripens. You can harvest the ripe forage normally. Cultivate its soil again before the next crop can ripen or accept fertilizer. Its regrowth timer keeps counting while the ground is bare. Wild forage and recipes that allow uncultivated ground are unaffected. If two plants share a soil cell, a growing crop can keep that cell cultivated until it matures.
+`Deplete Soil On Maturity` is a server-synced setting for crops that need cultivated ground and Groundwork-planted forage with `cultivatedGroundOnly: true`.
+
+| Configuration Manager | Value in the .cfg file | When the plant ripens |
+| --- | --- | --- |
+| Off (default) | `Off` | The soil stays cultivated. |
+| 1×1 | `On` | The root cell turns to dark grass. Existing `On` configurations keep this behavior. |
+| 3×3 | `ThreeByThree` | The root cell and up to eight cultivated neighbors turn to dark grass. A neighboring cell stays cultivated if a growing plant, a ripe crop, or Groundwork-planted forage is rooted there. |
+
+In either active mode, a growing crop that needs cultivated soil protects a shared root cell until it matures. You can harvest ripe forage normally. Cultivate its root cell again before it can ripen or accept fertilizer for the next harvest. Its regrowth timer keeps counting while the ground is bare. Wild forage and plants that allow uncultivated ground do not trigger depletion.
 
 Look up prefab names and live values in the generated `plants.reference.yml` and `pickables.reference.yml`. Copy the entries you want to change into the matching override file. Each file starts with a list of entries. With PlantEverything installed, its live times supply the base for Groundwork bonuses unless you override them here.
 

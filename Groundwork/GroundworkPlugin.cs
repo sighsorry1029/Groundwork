@@ -70,6 +70,13 @@ public class GroundworkPlugin : BaseUnityPlugin
         Detailed
     }
 
+    public enum SoilDepletionMode
+    {
+        Off = 0,
+        [System.ComponentModel.Description("1×1")] On = 1,
+        [System.ComponentModel.Description("3×3")] ThreeByThree = 2
+    }
+
     public enum FarmingRangeHarvestTargetMode
     {
         ForagingOnly,
@@ -428,7 +435,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<float> PlantGrowSpeedFactor = null!;
         internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<Toggle> EnableCultivationYaml = null!;
-        internal ConfigEntry<Toggle> DepleteSoilOnMaturity = null!;
+        internal ConfigEntry<SoilDepletionMode> DepleteSoilOnMaturity = null!;
         internal ConfigEntry<Toggle> ReturnForageSeed = null!;
         internal ConfigEntry<Toggle> EnableFertilizer = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
@@ -461,8 +468,8 @@ public class GroundworkPlugin : BaseUnityPlugin
                 "Drop the original seed or spore when a Groundwork-planted forage is uprooted or destroyed. Requires a recorded seed payment. Applies at removal time.", synchronizedSetting: true);
             EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.Off,
                 "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
-            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", Toggle.Off,
-                "Turn the cultivated soil under a ripened crop or planted forage into dark grass. Cultivate it again to replant crops or let planted forage ripen again. Applies only to plants that require cultivated soil.", synchronizedSetting: true);
+            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off,
+                "When a crop or planted forage that needs cultivated soil ripens, turn the soil under it into dark grass. On (1×1) affects its root cell. ThreeByThree (3×3) also affects cultivated neighbors unless another plant, crop or planted forage is rooted there. Cultivate the root cell again to replant or regrow.", synchronizedSetting: true);
             SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
                 new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
                     new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
