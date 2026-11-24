@@ -182,6 +182,8 @@ internal sealed class PieceDescriptionPager
             foreach (var hit in hits)
             {
                 if (hit.gameObject == body.gameObject) return true;
+                // TMP renders fallback fonts and key sprites on child graphics.
+                if (hit.gameObject.transform.parent == body.transform && hit.gameObject.TryGetComponent<TMP_SubMeshUI>(out _)) return true;
                 if (drop && hit.gameObject == drop.gameObject || hover && hit.gameObject == hover.gameObject && string.IsNullOrEmpty(hover.text)) continue;
                 return false;
             }

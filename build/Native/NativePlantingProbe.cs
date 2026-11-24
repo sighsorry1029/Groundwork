@@ -890,6 +890,7 @@ public static class NativePlantingProbe
                     bar.sizeDelta.x == 2f && body.text.Contains("<color=orange>") && body.pageToDisplay == 1,
                     "Native piece description did not retain rich text and paginate at 16");
                 var view = pager.GetField("current", Static).GetValue(null);
+                CheckDescriptionPointer(pager, view, body);
                 pager.GetMethod("TurnPage", Instance).Invoke(view, new object[] { -1f });
                 nativeSetup.Invoke(hud, new object[] { target });
                 Check(body.pageToDisplay == 2 && ((RectTransform)bar.GetChild(0)).anchorMax.y < 1f, "HUD refresh lost the current page");
@@ -913,6 +914,37 @@ public static class NativePlantingProbe
                 foreach (var obj in opened) if (obj) obj.SetActive(false);
             }
             yield break;
+        }
+
+        private static void CheckDescriptionPointer(Type pager, object view, TMPro.TMP_Text body)
+        {
+            // The headless server has no rendered depth. Supply the sorted graphic hits
+            // to the real EventSystem while retaining the native HUD and canvas bounds.
+            var driver = new GameObject("Fixture pointer hits").AddComponent<FixtureRaycaster>();
+            var blocking = new GameObject("Overlapping window");
+            try
+            {
+                var rect = body.rectTransform;
+                var cam = body.canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : body.canvas.worldCamera;
+                var center = RectTransformUtility.WorldToScreenPoint(cam, rect.TransformPoint(rect.rect.center));
+                var method = pager.GetMethod("OwnsPointer", Instance);
+                bool Owns(Vector2 pos) => (bool)method.Invoke(view, new object[] { pos });
+                driver.Hits = new[] { body.gameObject };
+                Check(Owns(center) && !Owns(center + new Vector2(4096, 4096)), "Pointer escaped description bounds");
+                driver.Hits = new[] { blocking, body.gameObject };
+                Check(!Owns(center), "An overlapping control lost its wheel");
+                if (InventoryGui.instance && InventoryGui.instance.m_dropButton)
+                {
+                    driver.Hits = new[] { InventoryGui.instance.m_dropButton.gameObject, body.gameObject };
+                    Check(Owns(center), "The inventory outside-drop surface hid exposed text");
+                }
+            }
+            finally
+            {
+                driver.enabled = false;
+                UnityEngine.Object.Destroy(driver.gameObject);
+                UnityEngine.Object.Destroy(blocking);
+            }
         }
 
         internal IEnumerator CuisineSoils()
@@ -1299,5 +1331,16 @@ public static class NativePlantingProbe
 
     private static ZDO State(Component component) => component.GetComponent<ZNetView>().GetZDO();
     private static ZDO State(GameObject gameObject) => gameObject.GetComponent<ZNetView>().GetZDO();
+    private sealed class FixtureRaycaster : UnityEngine.EventSystems.BaseRaycaster
+    {
+        internal GameObject[] Hits = Array.Empty<GameObject>();
+        public override Camera eventCamera => null;
+        public override int sortOrderPriority => int.MaxValue;
+        public override void Raycast(UnityEngine.EventSystems.PointerEventData data, List<UnityEngine.EventSystems.RaycastResult> results)
+        {
+            foreach (var hit in Hits) results.Add(new UnityEngine.EventSystems.RaycastResult { module = this, gameObject = hit, index = results.Count });
+        }
+    }
+
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }
