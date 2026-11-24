@@ -870,7 +870,6 @@ internal static class CultivationSystem
 # Respawn times and Farming settings: pickables.yml.
 # Seed chances are per successful harvest, before the harvester's Farming multiplier.
 # Omit seedDrop to keep other mods' normal rewards. Royal jelly is excluded.
-# Use [] to disable all recipes; existing plantings and fixed visuals remain.
 
 - prefab: RaspberryBush
   plantable: true # Optional when resources exist. Set false to hide only this planting recipe.
