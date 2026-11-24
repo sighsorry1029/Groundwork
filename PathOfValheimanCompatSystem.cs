@@ -47,7 +47,7 @@ internal static class PathOfValheimanCompatSystem
             Install(harmony, assembly);
             TryInstallSeedDrops(harmony, assembly, logWarning);
             logInfo($"Path of Valheiman {version} compatibility active after callback checks: shared planting/harvesting, growth and hive calculations coordinated; " +
-                    (UsesCultivation ? "Wild sowing controls cultivation.yml planting; recipe costs remain in YAML." : "cultivation remains with PlantEverything/PoV."));
+                    (UsesCultivation ? "Wild sowing controls cultivation.v2.yml planting; recipe costs remain in YAML." : "cultivation remains with PlantEverything/PoV."));
             return true;
         }
         catch (Exception ex)

@@ -39,7 +39,8 @@ internal static class CultivationSystem
         public bool CultivatedGroundOnly { get; set; } = true;
         public float Spacing { get; set; } = 1f;
         public PlantBiomeList? Biomes { get; set; }
-        public CultivationSeedSystem.SeedRule? SeedDrop { get; set; }
+        public string? SeedDropChance { get; set; }
+        internal CultivationSeedSystem.SeedRule? SeedDrop { get; set; }
     }
 
     internal static List<Entry> NormalizeEntries(IEnumerable<Entry> entries)
@@ -69,9 +70,16 @@ internal static class CultivationSystem
                 Prefab = prefab,
                 CultivatedGroundOnly = entry.CultivatedGroundOnly,
                 Spacing = entry.Spacing,
-                Biomes = GrowthOverrideSystem.NormalizeBiomeList(entry.Biomes, prefab),
-                SeedDrop = entry.SeedDrop?.Normalize(prefab)
+                Biomes = GrowthOverrideSystem.NormalizeBiomeList(entry.Biomes, prefab)
             };
+            if (entry.SeedDropChance != null)
+            {
+                string? seed = Array.Find(DefaultRecipes, r => string.Equals(r.Plant, prefab, StringComparison.OrdinalIgnoreCase)).Seed;
+                if (seed == null)
+                    throw new InvalidDataException($"Cultivation '{prefab}': no Groundwork seed is defined for seedDropChance.");
+                normalized.SeedDrop = CultivationSeedSystem.SeedRule.Parse(prefab, seed, entry.SeedDropChance);
+                normalized.SeedDropChance = normalized.SeedDrop.ChancePair;
+            }
             if (!IsFinitePositive(entry.Spacing) || entry.Spacing > 100f)
             {
                 throw new InvalidDataException($"Cultivation '{prefab}': spacing must be greater than 0 and at most 100 metres.");
@@ -860,99 +868,60 @@ internal static class CultivationSystem
         }
     }
 
-    private static string DefaultSeedRecipe(string plant, string item) =>
-        $"  seedDrop: {{ item: {item}, wildChance: 0.06, plantedChance: 0.01 }}\n  resources:\n" +
-        PlantationsSeedCompat.DefaultSeedCost(plant, item);
+    private static readonly (string Plant, string Seed, string ExtraCost, int Spacing)[] DefaultRecipes =
+    [
+        ("RaspberryBush", "GW_SeedRaspberry", "Resin, 15", 2),
+        ("Pickable_Mushroom", "GW_SporeMushroom", "Resin, 15", 1),
+        ("Pickable_Dandelion", "GW_SeedDandelion", "Resin, 15", 1),
+        ("BlueberryBush", "GW_SeedBlueberry", "Pukeberries, 5", 2),
+        ("Pickable_Mushroom_yellow", "GW_SporeYellowMushroom", "Pukeberries, 5", 1),
+        ("Pickable_Thistle", "GW_SeedThistle", "Pukeberries, 5", 1),
+        ("CloudberryBush", "GW_SeedCloudberry", "RottenMeat, 10", 2),
+        ("Pickable_SmokePuff", "GW_SporeSmokePuff", "RottenMeat, 15", 1),
+        ("Pickable_Fiddlehead", "GW_SporeFiddlehead", "RottenMeat, 15", 1),
+        ("LingonberryBush", "GW_SeedLingonberry", "RottenMeat, 20", 2),
+        ("Pickable_Mushroom_blue", "GW_SporeBlueMushroom", "MushroomBlue, 5", 1)
+    ];
 
-    internal static string DefaultTemplate() => $@"# Edit on the server (single-player: edit locally).
-# Costs are per planted instance; new plantings start empty and must regenerate.
-# Uprooting gives no materials or harvest.
-# Respawn times and Farming settings: pickables.yml.
-# Seed chances are per successful harvest, before the harvester's Farming multiplier.
-# Omit seedDrop to keep other mods' normal rewards. Royal jelly is excluded.
+    internal static string DefaultTemplate()
+    {
+        List<string> sections =
+        [
+            "# Edit on the server (single-player: edit locally).\n" +
+            "# Costs are per planted instance; new plantings start empty and must regenerate.\n" +
+            "# Uprooting gives no materials or harvest.\n" +
+            "# Respawn times and Farming settings: pickables.yml.\n" +
+            "# seedDropChance: wild chance, planted chance per successful harvest, before the Farming multiplier.\n" +
+            "# Omit seedDropChance to leave seed drops to other mods."
+        ];
 
-- prefab: RaspberryBush
-  plantable: true # Optional when resources exist. Set false to hide only this planting recipe.
-{DefaultSeedRecipe("RaspberryBush", "GW_SeedRaspberry")}    - Raspberry, 30 # Item prefab, consumed amount.
-    - Resin, 15
-  cultivatedGroundOnly: true # Default true when omitted; require cultivated terrain at placement time.
-  spacing: 2 # Default 1 when omitted; centre-to-centre metres, also used by grid and mass planting.
-  # biomes: [Meadows, BlackForest, Plains] # Optional allowed planting locations; existing defaults stay unrestricted.
-  # biomes: [Mistlands] # EWD nature group: allows vanilla Mistlands and custom biomes with nature: Mistlands.
-  #                    # List the vanilla nature name, not a custom alias, when selecting that whole nature group.
-  # biomes: [MyIndependentBiome] # Use a custom name only for an independent EWD biome without a nature/terrain alias.
+        foreach (var recipe in DefaultRecipes)
+        {
+            string? seed = PlantationsSeedCompat.DefaultSeedIngredient(recipe.Plant, recipe.Seed);
+            bool deepNorth = recipe.Plant == "LingonberryBush";
+            string plantable = seed == null ? "false # Set an available seed ingredient before enabling." : "true";
+            string entry = $"- prefab: {recipe.Plant}\n" +
+                           $"  plantable: {plantable}\n" +
+                           "  seedDropChance: 0.01, 0.0025\n" +
+                           "  resources:\n" +
+                           $"    - {seed ?? recipe.Seed}, 1\n" +
+                           $"    - {recipe.ExtraCost}\n" +
+                           $"  cultivatedGroundOnly: {(deepNorth ? "false" : "true")}\n" +
+                           $"  spacing: {recipe.Spacing}";
+            if (deepNorth) entry += "\n  biomes: [DeepNorth]";
+            if (recipe.Plant == "RaspberryBush")
+                entry += "\n  # spacing defaults to 1 metre between plant centers; grid and mass planting use the same distance.\n" +
+                         "  # biomes: [Meadows, BlackForest, Plains] # Omit for unrestricted planting.\n" +
+                         "  # biomes: [Mistlands] # Also allows EWD biomes with Mistlands nature.\n" +
+                         "  # biomes: [MyIndependentBiome] # Independent EWD biome without a nature/terrain alias.";
+            if (recipe.Plant == "Pickable_Mushroom_blue")
+                entry = "# Optional blue mushroom (not normally available as a vanilla resource; no generated cut remnant):\n# " +
+                        entry.Replace("\n", "\n# ");
+            sections.Add(entry);
+        }
 
-- prefab: BlueberryBush
-  plantable: true
-{DefaultSeedRecipe("BlueberryBush", "GW_SeedBlueberry")}    - Blueberries, 30
-    - Pukeberries, 5
-  cultivatedGroundOnly: true
-  spacing: 2
-
-- prefab: CloudberryBush
-  plantable: true
-{DefaultSeedRecipe("CloudberryBush", "GW_SeedCloudberry")}    - Cloudberry, 30
-    - RottenMeat, 15
-  cultivatedGroundOnly: true
-  spacing: 2
-
-- prefab: LingonberryBush
-  plantable: true
-{DefaultSeedRecipe("LingonberryBush", "GW_SeedLingonberry")}    - Lingonberry, 30
-    - RottenMeat, 15
-  cultivatedGroundOnly: false
-  spacing: 2
-  biomes: [DeepNorth]
-
-- prefab: Pickable_Dandelion
-  plantable: true
-{DefaultSeedRecipe("Pickable_Dandelion", "GW_SeedDandelion")}    - Dandelion, 30
-    - Resin, 15
-  cultivatedGroundOnly: true
-  spacing: 1
-
-- prefab: Pickable_Mushroom
-  plantable: true
-{DefaultSeedRecipe("Pickable_Mushroom", "GW_SporeMushroom")}    - Mushroom, 30
-    - Resin, 15
-  cultivatedGroundOnly: true
-  spacing: 1
-
-- prefab: Pickable_Mushroom_yellow
-  plantable: true
-{DefaultSeedRecipe("Pickable_Mushroom_yellow", "GW_SporeYellowMushroom")}    - MushroomYellow, 20
-    - Pukeberries, 5
-  cultivatedGroundOnly: true
-  spacing: 1
-
-- prefab: Pickable_Thistle
-  plantable: true
-{DefaultSeedRecipe("Pickable_Thistle", "GW_SeedThistle")}    - Thistle, 20
-    - Pukeberries, 5
-  cultivatedGroundOnly: true
-  spacing: 1
-
-- prefab: Pickable_SmokePuff
-  plantable: true
-{DefaultSeedRecipe("Pickable_SmokePuff", "GW_SporeSmokePuff")}    - MushroomSmokePuff, 20
-    - RottenMeat, 10
-  cultivatedGroundOnly: true
-  spacing: 1
-
-- prefab: Pickable_Fiddlehead
-  plantable: true
-{DefaultSeedRecipe("Pickable_Fiddlehead", "GW_SporeFiddlehead")}    - Fiddleheadfern, 20
-    - RottenMeat, 10
-  cultivatedGroundOnly: true
-  spacing: 1
-
-# Optional blue mushroom (not normally available as a vanilla resource; no generated cut remnant):
-# - prefab: Pickable_Mushroom_blue
-#   plantable: true
-# {DefaultSeedRecipe("Pickable_Mushroom_blue", "GW_SporeBlueMushroom").Replace("\n", "\n# ")}    - MushroomBlue, 5
-#   cultivatedGroundOnly: true
-#   spacing: 1
-";
+        return string.Join("\n\n", sections) + "\n";
+    }
 }
 
 [HarmonyPatch(typeof(Pickable), "Awake")]

@@ -4,15 +4,15 @@ Groundwork keeps its BepInEx settings in `BepInEx/config/sighsorry.Groundwork.cf
 
 ## Cultivator recipes
 
-The server-synced `Enable Cultivation YAML` setting under `4 - Plants and Foraging` defaults to `On`. Switch it off to stop new forage planting and seed drops from `cultivation.yml`. Existing plantings still regrow and can be harvested, and seeds already collected stay in inventories. Switch it back on to apply the current file. Ordinary crops and saplings keep their usual planting rules.
+The server-synced `Enable Cultivation YAML` setting under `4 - Plants and Foraging` defaults to `On`. Switch it off to stop new forage planting and seed drops from `cultivation.v2.yml`. Existing plantings still regrow and can be harvested, and seeds already collected stay in inventories. Switch it back on to apply the current file. Ordinary crops and saplings keep their usual planting rules.
 
-Edit `cultivation.yml` to choose which respawning forage plants appear in the Cultivator menu. This example charges 30 mushrooms and 15 resin to plant one mushroom on cultivated ground in any of the three listed biomes.
+On the first enabled start, Groundwork generates `cultivation.v2.yml` if it is missing. The old `cultivation.yml` stays on disk and is ignored, including an old file containing only `[]`. Edit the v2 file on the server. This recipe charges one mushroom spore and 15 resin to plant on cultivated ground in any of the three listed biomes.
 
 ```yaml
 - prefab: Pickable_Mushroom
   plantable: true
   resources:
-    - Mushroom, 30
+    - GW_SporeMushroom, 1
     - Resin, 15
   cultivatedGroundOnly: true
   spacing: 1
@@ -23,18 +23,18 @@ Edit the existing entry for a prefab if one is present. `spacing` is the base di
 
 ### Seed drops
 
-Existing files keep their recipes and drops until you opt in. To give the mushroom above a seed drop, add this line to its entry at the same indentation as `resources`.
+To give the mushroom above its spore drop, add this line at the same indentation as `resources`. The first probability applies to wild plants and the second to plants placed with Groundwork.
 
 ```yaml
-  seedDrop: { item: GW_SporeMushroom, wildChance: 0.06, plantedChance: 0.01 }
+  seedDropChance: 0.01, 0.0025
 ```
 
-To consume a spore when planting, also add `- GW_SporeMushroom, 1` to its `resources` list. A newly generated standalone file includes both settings for the ten default recipes. Blue mushroom is optional. To enable it, uncomment the `Pickable_Mushroom_blue` example in a new file. In an existing file, add its `seedDrop` and spore ingredient as shown below. Back up custom recipes before regenerating a file. Other networked item prefabs may be named explicitly. Royal jelly sources are always excluded from Groundwork seed drops.
+Groundwork selects the seed or spore by plant prefab. Changing or reordering planting ingredients leaves the drop unchanged. Omit `seedDropChance` to keep a planting recipe without a Groundwork seed roll. The standalone template enables the ten default species. Blue mushroom is available by uncommenting this optional recipe. Other forage prefabs can have planting recipes without `seedDropChance`. Royal jelly is excluded from seed drops.
 
 ```yaml
 - prefab: Pickable_Mushroom_blue
   plantable: true
-  seedDrop: { item: GW_SporeBlueMushroom, wildChance: 0.06, plantedChance: 0.01 }
+  seedDropChance: 0.01, 0.0025
   resources: ["GW_SporeBlueMushroom, 1", "MushroomBlue, 5"]
   cultivatedGroundOnly: true
   spacing: 1
@@ -54,9 +54,11 @@ To consume a spore when planting, also add `- GW_SporeMushroom, 1` to its `resou
 | Smoke puff | `GW_SporeSmokePuff` |
 | Fiddlehead fern | `GW_SporeFiddlehead` |
 
-Each successful harvest rolls once for one world item, including scythe and area harvests. `plantedChance` applies to plants marked as planted by Groundwork. The other eligible plants use `wildChance`. Set either chance to 0 to disable that source. The synced `Seed Chance Multiplier At Farming 100` scales both chances linearly with the harvester's Farming level. Its default of 2 turns 6% wild and 1% planted into 12% and 2% at level 100. The final chance caps at 100%.
+Each successful harvest rolls once for one world item, including scythe and area harvests. Set either chance to 0 to disable that source. The synced `Seed Chance Multiplier At Farming 100` scales both probabilities linearly with the harvester's Farming level. With its default multiplier of 2, the chances rise from 1% wild and 0.25% planted at level 0 to 2% and 0.5% at level 100. The final chance caps at 100%.
 
 **With Plantations**, its enabled vanilla seed drop takes priority per species. On first generation, the recipe uses the corresponding Plantations seed when that setting is on. To switch a species to Groundwork later, turn off its Plantations `Vanilla Seed Drop Enabled` setting and update its explicit YAML ingredient to match. Seed settings can change live, while existing recipe files stay as written. Plantations adults keep their own seed drops.
+
+If Groundwork cannot identify a compatible seed provider when generating the file, the affected recipe starts with `plantable: false`. Choose a seed available on your server before enabling it.
 
 New plantings start empty and must regrow before the first harvest. Uprooting returns no materials. Set `plantable: false` to hide one recipe or use `[]` as the entire file to disable all recipes. Existing plantings keep their harvested visuals.
 

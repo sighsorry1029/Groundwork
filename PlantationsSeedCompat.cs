@@ -81,13 +81,12 @@ internal static class PlantationsSeedCompat
     }
 
     // Only used when generating a new file. Its explicit resource rows remain administrator-owned.
-    internal static string DefaultSeedCost(string plant, string groundworkSeed)
+    internal static string? DefaultSeedIngredient(string plant, string groundworkSeed)
     {
-        if (_unknown) return "";
-        string seed = groundworkSeed;
-        if (Vanilla.TryGetValue(plant, out var species) && species.Enabled()) seed = species.Seed;
-        else if (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CanCoordinateSeedDrops) return "";
-        return $"    - {seed}, 1\n";
+        if (_unknown) return null;
+        if (Vanilla.TryGetValue(plant, out var species) && species.Enabled()) return species.Seed;
+        if (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CanCoordinateSeedDrops) return null;
+        return groundworkSeed;
     }
 
     internal static void Shutdown()

@@ -24,7 +24,7 @@ internal static class GrowthOverrideSystem
     private const string PickablesReferenceFileName = "pickables.reference.yml";
     private const string PlantsOverrideFileName = "plants.yml";
     private const string PlantsReferenceFileName = "plants.reference.yml";
-    private const string CultivationFileName = "cultivation.yml";
+    private const string CultivationFileName = "cultivation.v2.yml";
     private const string SyncedYamlIdentifier = "groundwork_growth_yaml";
     private const double ReloadDebounceMilliseconds = 350d;
     private const float SceneSettleDelaySeconds = 1f;
@@ -2002,7 +2002,7 @@ internal static class GrowthOverrideSystem
         return string.Join(Environment.NewLine, new[]
         {
             "# Groundwork Pickable respawn and Farming overrides.",
-            "# Cultivator recipes and post-harvest visuals are configured separately in cultivation.yml.",
+            "# Cultivator recipes and seed drops are configured separately in cultivation.v2.yml.",
             $"# Copy exact prefab names and observed values from {PickablesReferenceFileName}.",
             "# This root document is a YAML sequence. Legacy mapping fields are not supported.",
             "#",

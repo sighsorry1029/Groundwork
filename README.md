@@ -58,13 +58,13 @@ Beehives pollinate nearby crops and regrowing forage during dry daylight. Collec
 
 Change hotkeys and hover text in `BepInEx/config/sighsorry.Groundwork.cfg`. Each player can set crop, foraging, and beehive hints to `Off`, `Compact`, or `Detailed` independently.
 
-The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
+The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.v2.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
 
 ## Compatibility
 
 > **Path of Valheiman** — Broad Sowing unlocks planting batches up to 25. Wild sowing controls access to the YAML recipes. With compatible Cuttings support, the node unlocks the configured Groundwork seed drops.
 
-**PlantEverything** takes over forage planting, removal, and harvested visuals. Groundwork skips `cultivation.yml`. Grid planting for ordinary crops and saplings, terrain tools, and beehive bonuses remain available.
+**PlantEverything** takes over forage planting, removal, and harvested visuals. Groundwork skips `cultivation.v2.yml`. Grid planting for ordinary crops and saplings, terrain tools, and beehive bonuses remain available.
 
 **Plantations** keeps its own seedlings and adult plants. Its per-species vanilla seed setting takes priority on shared forage.
 

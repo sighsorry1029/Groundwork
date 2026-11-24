@@ -17,13 +17,23 @@ internal static class PlantationsSeedProbe
         Type bridge = mod.GetType("Groundwork.PlantationsSeedCompat", true);
         var lookup = (Lookup)Delegate.CreateDelegate(typeof(Lookup), bridge.GetMethod("TryGetVanillaSetting", methods));
         var cost = (Func<string, string, string>)Delegate.CreateDelegate(typeof(Func<string, string, string>),
-            bridge.GetMethod("DefaultSeedCost", methods));
+            bridge.GetMethod("DefaultSeedIngredient", methods));
         var shutdown = (Action)Delegate.CreateDelegate(typeof(Action), bridge.GetMethod("Shutdown", methods));
         var bind = (Action<Assembly>)Delegate.CreateDelegate(typeof(Action<Assembly>), bridge.GetMethod("Bind", methods));
         const string plant = "LingonberryBush";
         const string ownSeed = "GW_TestLingonberrySeed";
-        check(lookup(plant, out var absent) && absent == null && cost(plant, ownSeed).Trim() == "- " + ownSeed + ", 1",
+        check(lookup(plant, out var absent) && absent == null && cost(plant, ownSeed) == ownSeed,
             "Standalone cultivation uses its own seed and has no Plantations drop provider");
+        var unknown = bridge.GetField("_unknown", methods);
+        unknown.SetValue(null, true);
+        try
+        {
+            string template = (string)mod.GetType("Groundwork.CultivationSystem").GetMethod("DefaultTemplate", methods).Invoke(null, null);
+            check(cost(plant, ownSeed) == null && !template.Contains("plantable: true") &&
+                  template.Contains("- GW_SeedLingonberry, 1"),
+                "A missing seed provider disables generated planting and preserves its seed cost");
+        }
+        finally { unknown.SetValue(null, false); }
 
         string directory = Path.GetDirectoryName(mod.Location);
         string path = Path.Combine(directory, "Plantations.dll");
@@ -59,22 +69,22 @@ internal static class PlantationsSeedProbe
             }
             bind(plantations);
             check(lookup(plant, out var lingonberry) && lingonberry != null && lingonberry() &&
-                  cost(plant, ownSeed).Trim() == "- RD_seed_lingonberry, 1",
+                  cost(plant, ownSeed) == "RD_seed_lingonberry",
                 "Actual Plantations catalog supplies the active vanilla lingonberry drop and its matching recipe ingredient");
             check(!lookup("RD_LingonberryBush", out _) && !lookup("RD_LingonberryBush_seedling", out _),
                 "Plantations-grown seedlings and adults are excluded independently of vanilla settings");
             check(lookup("Pickable_Fiddlehead", out var fern) && fern != null && fern(),
                 "Actual Plantations catalog has an independent Fiddlehead provider");
             settings["RD_LingonberryBush"].Value = false;
-            check(!lingonberry() && fern() && cost(plant, ownSeed).Trim() == "- " + ownSeed + ", 1",
+            check(!lingonberry() && fern() && cost(plant, ownSeed) == ownSeed,
                 "A per-species settings change hands vanilla lingonberry to Groundwork without a rebind or a fern change");
             check(!lookup("RD_LingonberryBush", out _) && !lookup("RD_LingonberryBush_seedling", out _),
                 "Disabling Plantations vanilla drops never hands its planted adults or seedlings to Groundwork");
             settings["RD_LingonberryBush"].Value = true;
-            check(lingonberry() && cost(plant, ownSeed).Trim() == "- RD_seed_lingonberry, 1",
+            check(lingonberry() && cost(plant, ownSeed) == "RD_seed_lingonberry",
                 "Re-enabling Plantations vanilla drops returns the same provider immediately");
             check(lookup("ExampleCustomForage", out var custom) && custom == null &&
-                  cost("ExampleCustomForage", ownSeed).Trim() == "- " + ownSeed + ", 1",
+                  cost("ExampleCustomForage", ownSeed) == ownSeed,
                 "Species outside the Plantations catalog can use configured Groundwork seeds");
         }
         finally
@@ -84,7 +94,7 @@ internal static class PlantationsSeedProbe
                 field.Key.SetValue(null, field.Value);
         }
         check(lookup(plant, out var afterShutdown) && afterShutdown == null &&
-              cost(plant, ownSeed).Trim() == "- " + ownSeed + ", 1",
+              cost(plant, ownSeed) == ownSeed,
             "Plantations handoff releases its live settings at shutdown");
     }
 }

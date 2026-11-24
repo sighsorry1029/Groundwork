@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using HarmonyLib;
 using UnityEngine;
@@ -8,19 +9,24 @@ namespace Groundwork;
 
 internal static class CultivationSeedSystem
 {
-    public sealed class SeedRule
+    internal sealed class SeedRule(string item, float wildChance, float plantedChance)
     {
-        public string Item { get; set; } = "";
-        public float WildChance { get; set; } = 0.06f;
-        public float PlantedChance { get; set; } = 0.01f;
+        internal readonly string Item = item;
+        internal readonly float WildChance = wildChance;
+        internal readonly float PlantedChance = plantedChance;
 
-        internal SeedRule Normalize(string plant)
+        internal string ChancePair => FormattableString.Invariant($"{WildChance:R}, {PlantedChance:R}");
+
+        internal static SeedRule Parse(string plant, string item, string pair)
         {
-            if (string.IsNullOrWhiteSpace(Item) || Item.Contains(",") ||
-                !(WildChance >= 0 && WildChance <= 1) || !(PlantedChance >= 0 && PlantedChance <= 1))
-                throw new InvalidDataException($"Cultivation '{plant}': seedDrop requires an item prefab and finite chances between 0 and 1.");
-            return new SeedRule { Item = Item.Trim(), WildChance = WildChance, PlantedChance = PlantedChance };
+            string[] values = pair.Split(',');
+            if (values.Length != 2 || !TryChance(values[0], out float wild) || !TryChance(values[1], out float planted))
+                throw new InvalidDataException($"Cultivation '{plant}': seedDropChance requires two probabilities from 0 to 1 in wild, planted order.");
+            return new SeedRule(item, wild, planted);
         }
+
+        private static bool TryChance(string text, out float chance) =>
+            float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out chance) && chance >= 0f && chance <= 1f;
     }
 
     private sealed class Drop(SeedRule rule, GameObject item, Func<bool>? plantationsDrops)
@@ -73,8 +79,7 @@ internal static class CultivationSeedSystem
             pickable.m_respawnTimeMinutes <= 0f ||
             !PlantationsSeedCompat.TryGetVanillaSetting(plant.name, out var plantationsDrops)) return;
 
-        GameObject? item = GroundworkSeedItems.IsBuiltIn(rule.Item)
-            ? GroundworkSeedItems.Resolve(rule.Item, db, scene) : db.GetItemPrefab(rule.Item);
+        GameObject? item = GroundworkSeedItems.Resolve(rule.Item, db, scene);
         if (item == null || item.name != rule.Item || scene.GetPrefab(rule.Item) != item ||
             item.GetComponent<ZNetView>() == null || item.GetComponent<ItemDrop>() == null || item.GetComponent<Rigidbody>() == null)
         {
