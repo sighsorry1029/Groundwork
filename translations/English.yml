@@ -78,3 +78,5 @@ groundwork_pickaxe_dig_scale_tooltip_unbound: "<color=orange>Unbound</color>: Di
 groundwork_pickaxe_dig_scale_tooltip_note: "Current scale is shown in the key hint below while equipped."
 groundwork_pickaxe_not_enough_resource: "Not enough {0} for x{1} terrain dig"
 groundwork_pickaxe_floating_scale: "scale: {0}"
+groundwork_fertilizer_tooltip: "Fertilizer · {0} per item\nAim at a growing plant or regrowing forage and press this item's hotbar key. Uses only what is needed from this stack."
+groundwork_fertilizer_unavailable: "This target cannot be fertilized right now."

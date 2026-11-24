@@ -68,6 +68,8 @@ internal static class GrowthOverrideSystem
         !PlantEverythingCompatSystem.IsActive && _cultivationSetting?.Value != GroundworkPlugin.Toggle.Off;
     private static ConfigSync? _configSync;
     private static CustomSyncedValue<string>? _syncedYaml;
+    private static CustomSyncedValue<string>? _fertilizerYaml;
+    private static bool _growthChanged, _fertilizerChanged;
     private static FileSystemWatcher? _watcher;
     private static System.Timers.Timer? _reloadTimer;
     private static Coroutine? _sceneRefreshCoroutine;
@@ -219,6 +221,8 @@ internal static class GrowthOverrideSystem
         _configSync.SourceOfTruthChanged += OnSourceOfTruthChanged;
         _syncedYaml = new CustomSyncedValue<string>(configSync, SyncedYamlIdentifier, "");
         _syncedYaml.ValueChanged += OnSyncedYamlChanged;
+        _fertilizerYaml = new CustomSyncedValue<string>(configSync, "groundwork_fertilizer_yaml", "{}");
+        _fertilizerYaml.ValueChanged += OnFertilizerYamlChanged;
         _cultivationSetting = GroundworkPlugin.Settings.Farming.EnableCultivationYaml;
         _cultivationSetting.SettingChanged += OnCultivationSettingChanged;
         RefreshAuthority(force: true);
@@ -228,6 +232,13 @@ internal static class GrowthOverrideSystem
     {
         StopSceneRefreshCoroutine();
         DisposeWatcher();
+        if (_fertilizerYaml != null)
+        {
+            _fertilizerYaml.ValueChanged -= OnFertilizerYamlChanged;
+            _fertilizerYaml = null;
+        }
+        FertilizerSystem.ClearRules();
+        FertilizerOwnership.Shutdown();
 
         if (_cultivationSetting != null)
         {
@@ -275,11 +286,13 @@ internal static class GrowthOverrideSystem
         {
             case AuthorityMode.LocalFiles:
                 SetupWatcher();
+                ReloadFertilizer();
                 ReloadFromDiskAndSync();
                 GroundworkPlugin.ModLogger.LogInfo("Groundwork growth YAML authority mode: LocalFiles.");
                 break;
             case AuthorityMode.SyncedOnly:
                 DisposeWatcher();
+                OnFertilizerYamlChanged();
                 ApplyGrowthDocument(
                     _syncedYaml?.Value ?? "",
                     "server-synced growth configuration");
@@ -506,6 +519,7 @@ internal static class GrowthOverrideSystem
 
     private static void DisposeWatcher()
     {
+        _growthChanged = _fertilizerChanged = false;
         if (_watcher != null)
         {
             _watcher.Dispose();
@@ -524,12 +538,15 @@ internal static class GrowthOverrideSystem
     private static void OnOverrideFileChanged(object sender, FileSystemEventArgs args)
     {
         if (_authorityMode != AuthorityMode.LocalFiles ||
-            _reloadTimer == null ||
-            !IsOverrideFileChange(args))
+            _reloadTimer == null)
         {
             return;
         }
 
+        _growthChanged |= IsOverrideFileChange(args);
+        _fertilizerChanged |= string.Equals(args.Name, FertilizerSystem.FileName, StringComparison.OrdinalIgnoreCase) ||
+            args is RenamedEventArgs renamed && string.Equals(renamed.OldName, FertilizerSystem.FileName, StringComparison.OrdinalIgnoreCase);
+        if (!_growthChanged && !_fertilizerChanged) return;
         _reloadTimer.Stop();
         _reloadTimer.Start();
     }
@@ -538,7 +555,37 @@ internal static class GrowthOverrideSystem
     {
         if (_authorityMode == AuthorityMode.LocalFiles)
         {
-            ReloadFromDiskAndSync();
+            bool growth = _growthChanged, fertilizer = _fertilizerChanged;
+            _growthChanged = _fertilizerChanged = false;
+            if (fertilizer) ReloadFertilizer();
+            if (growth) ReloadFromDiskAndSync();
+        }
+    }
+
+    private static void OnFertilizerYamlChanged()
+    {
+        if (_authorityMode != AuthorityMode.SyncedOnly) return;
+        if (!FertilizerSystem.TryApplyRules(_fertilizerYaml?.Value ?? "{}"))
+            FertilizerSystem.ClearRules();
+    }
+
+    private static void ReloadFertilizer()
+    {
+        string path = Path.Combine(ConfigDirectoryPath, FertilizerSystem.FileName);
+        try
+        {
+            if (!File.Exists(path)) File.WriteAllText(path, FertilizerSystem.DefaultYaml);
+            string yaml = File.ReadAllText(path);
+            if (FertilizerSystem.TryApplyRules(yaml) && _fertilizerYaml != null && _fertilizerYaml.Value != yaml)
+                _fertilizerYaml.AssignLocalValue(yaml);
+        }
+        catch (IOException error)
+        {
+            GroundworkPlugin.ModLogger.LogWarning($"Could not read {path}. {error.Message}");
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            GroundworkPlugin.ModLogger.LogWarning($"Could not access {path}. {error.Message}");
         }
     }
 

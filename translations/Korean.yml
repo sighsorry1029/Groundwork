@@ -78,3 +78,5 @@ groundwork_pickaxe_dig_scale_tooltip_unbound: "<color=orange>미지정</color>: 
 groundwork_pickaxe_dig_scale_tooltip_note: "장착 중에는 현재 배율이 아래 키 힌트에 표시됩니다."
 groundwork_pickaxe_not_enough_resource: "{0} 부족: x{1} 지형 파기"
 groundwork_pickaxe_floating_scale: "배율: {0}"
+groundwork_fertilizer_tooltip: "비료 · 1개당 {0} 단축\n자라는 식물이나 재생 중인 채집물을 조준하고 이 아이템의 단축키를 누르세요. 이 묶음에서 필요한 만큼만 사용합니다."
+groundwork_fertilizer_unavailable: "지금은 이 대상에 비료를 줄 수 없습니다."

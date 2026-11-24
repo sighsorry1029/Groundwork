@@ -60,6 +60,8 @@ Change hotkeys and hover text in `BepInEx/config/sighsorry.Groundwork.cfg`. Each
 
 The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.v2.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
 
+Turn on **Enable Fertilizer** to use hotbar items on healthy growing plants or regrowing forage. Aim at one target and press the item's hotbar key. It uses only as many items as needed from that stack. Each Pukeberry advances the timer by 16m 40s and each piece of Rotten Meat by 8m 20s. Edit `fertilizer.yml` to change the seconds per item or add item prefab names. Plants must have passed their initial 10-second health check. Forage with a separate regrowth condition, such as vineberries, keeps its normal cycle. Fertilizer is off by default.
+
 ## Compatibility
 
 > **Path of Valheiman** — Broad Sowing unlocks planting batches up to 25. Wild sowing controls access to the YAML recipes. With compatible Cuttings support, the node unlocks the configured Groundwork seed drops.

@@ -80,7 +80,8 @@ public static class NativePlantingProbe
             ("SecondFailureRetainsFirstPlantAndPayment", PartialFailure),
             ("ExceptionAfterReceiptRetainsPlantAndPayment", AfterReceiptFailure),
             ("CancelBeforeSecondUnitRetainsFirstOnly", PartialCancellation),
-            ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation)
+            ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
+            ("FertilizerHotbar", f => f.FertilizerHotbar())
         };
         int passed = 0;
         foreach (var test in cases)
@@ -351,6 +352,135 @@ public static class NativePlantingProbe
                 }
                 Check(!committed || created && State(created) != null, "Receipt has no matching native network crop");
             }
+        }
+
+        internal IEnumerator FertilizerHotbar()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var toggle = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Enable Fertilizer")];
+            var previous = toggle.BoxedValue;
+            var hover = AccessTools.Field(typeof(Player), "m_hovering");
+            var berries = ZNetScene.instance.GetPrefab("Pukeberries");
+            var source = berries.GetComponent<ItemDrop>().m_itemData;
+            ItemDrop.ItemData Stack(int count, int slot)
+            {
+                var item = source.Clone();
+                item.m_dropPrefab = berries;
+                item.m_stack = count;
+                item.m_gridPos = new Vector2i(slot, 0);
+                Bag.GetAllItems().Add(item);
+                return item;
+            }
+            try
+            {
+                var first = Stack(1, 0);
+                var other = Stack(8, 1);
+                var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), point + Vector3.right * 2).GetComponent<Pickable>();
+                bush.m_respawnTimeMinutes = 40f;
+                hover.SetValue(Player, bush.gameObject);
+                string Tooltip() => ItemDrop.ItemData.GetTooltip(first, 1, false, 0);
+                toggle.BoxedValue = Enum.Parse(previous.GetType(), "Off");
+                string ordinaryTooltip = Tooltip();
+                toggle.BoxedValue = Enum.Parse(previous.GetType(), "On");
+                string tooltip = Tooltip();
+                Check(tooltip.StartsWith(ordinaryTooltip, StringComparison.Ordinal) && tooltip.Substring(ordinaryTooltip.Length).Contains("16") &&
+                    tooltip.Substring(ordinaryTooltip.Length).Contains("40"), "Missing fertilizer tooltip or incorrect default duration: " + tooltip);
+                Player.UseHotbarItem(1);
+                Check(Bag.ContainsItem(first) && !bush.GetPicked(), "Ready forage consumed food or auto-harvested");
+                bush.SetPicked(true);
+                var zdo = State(bush);
+                long pickedTime = zdo.GetLong(ZDOVars.s_pickedTime);
+                bool spawnGateRan = false;
+                bush.m_spawnCheck = _ => { spawnGateRan = true; return false; };
+                Player.UseHotbarItem(1);
+                Check(!spawnGateRan && Bag.ContainsItem(first) && pickedTime == zdo.GetLong(ZDOVars.s_pickedTime),
+                    "A refusal consumed fertilizer or invoked a stateful spawn gate");
+                bush.m_spawnCheck = null;
+                Player.UseHotbarItem(1);
+                Check(!Bag.ContainsItem(first) && other.m_stack == 8 && bush.GetPicked() &&
+                    pickedTime == zdo.GetLong(ZDOVars.s_pickedTime), "Partial use did not preserve the original cycle or selected stack");
+                Player.UseHotbarItem(2);
+                Check(other.m_stack == 6 && !bush.GetPicked(), "Second use did not charge exactly the remaining two items and ripen the forage");
+                bush.SetPicked(true);
+                Player.UseHotbarItem(2);
+                Check(other.m_stack == 3 && !bush.GetPicked(), "A new forage cycle inherited paid progress");
+
+                var crop = Spawn(ZNetScene.instance.GetPrefab("sapling_carrot"), point - Vector3.right * 2).GetComponent<Plant>();
+                hover.SetValue(Player, crop.gameObject);
+                Player.UseHotbarItem(2);
+                Check(other.m_stack == 3, "A freshly initialized plant consumed fertilizer before the health check");
+                crop.m_needCultivatedGround = false;
+                crop.m_biome = (Heightmap.Biome)(-1);
+                crop.m_growTime = crop.m_growTimeMax = 1500f;
+                State(crop).Set(ZDOVars.s_plantTime, ZNet.instance.GetTime().AddSeconds(-60).Ticks);
+                AccessTools.Field(typeof(Plant), "m_spawnTime").SetValue(crop, Time.time - 30f);
+                Player.UseHotbarItem(2);
+                Check(other.m_stack == 1 && !crop.GetComponent<ZNetView>().IsValid(),
+                    "Healthy crop did not mature through the native growth path");
+
+                // Exercise the server receiver with a real character and target ZDO.
+                // This synthetic peer does not test network delivery or an actual second client.
+                bush.SetPicked(true);
+                var actor = State(Player);
+                var remote = new ZNetPeer(null, false) { m_uid = UnresponsiveOwner, m_characterID = actor.m_uid };
+                var receive = mass.Assembly.GetType("Groundwork.FertilizerOwnership", true).GetMethod("Receive", Static);
+                var generation = zdo.OwnerRevision;
+                void Request(long uid, double expiry)
+                {
+                    var pkg = new ZPackage();
+                    pkg.Write(uid);
+                    pkg.Write(actor.m_uid);
+                    pkg.Write(zdo.m_uid);
+                    pkg.Write(generation);
+                    pkg.Write(9123L);
+                    pkg.Write(expiry);
+                    pkg.SetPos(0);
+                    receive.Invoke(null, new object[] { remote, pkg });
+                }
+                actor.SetOwner(UnresponsiveOwner);
+                try
+                {
+                    double now = ZNet.instance.GetTimeSeconds();
+                    Request(ZNet.GetUID(), now + 4);
+                    Request(UnresponsiveOwner, now - 2);
+                    Check(zdo.IsOwner() && zdo.OwnerRevision == generation, "Invalid connection or expired request granted ownership");
+                    Request(UnresponsiveOwner, now + 4);
+                    Check(zdo.GetOwner() == UnresponsiveOwner && zdo.OwnerRevision == generation + 1 &&
+                        zdo.GetLong("Groundwork_FertilizerGrant") == 9123 && other.m_stack == 1 && bush.GetPicked(),
+                        "A valid handoff failed or changed inventory/growth before replicated authority");
+                    zdo.SetOwner(ZNet.GetUID());
+                    Request(UnresponsiveOwner, now + 4);
+                    Check(zdo.IsOwner(), "A duplicate request reacquired ownership");
+                }
+                finally
+                {
+                    actor.SetOwner(ZNet.GetUID());
+                    zdo.SetOwner(ZNet.GetUID());
+                }
+
+                var path = System.IO.Path.Combine(Paths.ConfigPath, "Groundwork", "fertilizer.yml");
+                string originalRules = System.IO.File.ReadAllText(path);
+                try
+                {
+                    System.IO.File.WriteAllText(path, "Pukeberries: 73\n");
+                    float deadline = Time.realtimeSinceStartup + 6f;
+                    while (Tooltip() == tooltip && Time.realtimeSinceStartup < deadline)
+                        yield return new WaitForSecondsRealtime(0.1f);
+                    string edited = Tooltip();
+                    Check(edited != tooltip && edited != ordinaryTooltip && edited.Contains("13"), "Editing seconds did not update the live item tooltip");
+                    System.IO.File.WriteAllText(path, "Pukeberries: -1\n");
+                    yield return new WaitForSecondsRealtime(1f);
+                    Check(Tooltip() == edited, "An invalid live edit displaced the valid rules");
+                    System.IO.File.WriteAllText(path, "{}\n");
+                    deadline = Time.realtimeSinceStartup + 6f;
+                    while (Tooltip() != ordinaryTooltip && Time.realtimeSinceStartup < deadline)
+                        yield return new WaitForSecondsRealtime(0.1f);
+                    Check(Tooltip() == ordinaryTooltip, "Empty fertilizer mapping did not remove the tooltip");
+                }
+                finally { System.IO.File.WriteAllText(path, originalRules); }
+            }
+            finally { toggle.BoxedValue = previous; }
+            yield break;
         }
 
         internal void RemoteOwner()

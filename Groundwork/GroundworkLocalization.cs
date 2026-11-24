@@ -19,9 +19,9 @@ internal static class GroundworkLocalization
         return string.Format(CultureInfo.InvariantCulture, Text(key, fallback), args);
     }
 
-    internal static string FormatDuration(float seconds)
+    internal static string FormatDuration(double seconds)
     {
-        int totalSeconds = (int)Math.Ceiling(Math.Max(0f, seconds));
+        long totalSeconds = (long)Math.Ceiling(Math.Max(0d, seconds));
         if (totalSeconds <= 0)
         {
             return Text("groundwork_time_ready", "ready");
@@ -32,8 +32,8 @@ internal static class GroundworkLocalization
             return Format("groundwork_time_seconds", "{0}s", totalSeconds);
         }
 
-        int minutes = totalSeconds / 60;
-        int remainingSeconds = totalSeconds % 60;
+        long minutes = totalSeconds / 60;
+        long remainingSeconds = totalSeconds % 60;
         if (minutes < 60)
         {
             return remainingSeconds > 0
@@ -41,7 +41,7 @@ internal static class GroundworkLocalization
                 : Format("groundwork_time_minutes", "{0}m", minutes);
         }
 
-        int hours = minutes / 60;
+        long hours = minutes / 60;
         minutes %= 60;
         return minutes > 0
             ? Format("groundwork_time_hours_minutes", "{0}h {1}m", hours, minutes)

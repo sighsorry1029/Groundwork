@@ -524,7 +524,7 @@ internal static class FarmingSkillSystem
             unloadedBonusRate: initialUnloadedBonusRate);
     }
 
-    private static void UpdateForagingDynamicProgress(Pickable pickable)
+    private static void UpdateForagingDynamicProgress(Pickable pickable, bool forFertilizer = false)
     {
         if (!TryGetPickableZdo(pickable, requireOwner: true, out ZDO? zdo))
         {
@@ -532,7 +532,7 @@ internal static class FarmingSkillSystem
         }
 
         bool hasState = HasDynamicState(zdo!, ForagingDynamicLastTicksKey);
-        bool shouldTrack = hasState ||
+        bool shouldTrack = hasState || forFertilizer ||
                            (IsForagingTarget(pickable) && IsForagingDynamicRespawnConfigured());
         if (!shouldTrack)
         {
@@ -553,7 +553,7 @@ internal static class FarmingSkillSystem
         long lastTicks = zdo.GetLong(ForagingDynamicLastTicksKey, 0L);
         if (lastTicks <= 0L)
         {
-            if (currentLoadedBonusRate <= DynamicRateEpsilon &&
+            if (!forFertilizer && currentLoadedBonusRate <= DynamicRateEpsilon &&
                 currentUnloadedBonusRate <= DynamicRateEpsilon)
             {
                 return;
@@ -598,7 +598,7 @@ internal static class FarmingSkillSystem
                              storedUnloadedBonusRate > DynamicRateEpsilon ||
                              currentLoadedBonusRate > DynamicRateEpsilon ||
                              currentUnloadedBonusRate > DynamicRateEpsilon;
-        bool checkpoint = ratesChanged ||
+        bool checkpoint = forFertilizer || ratesChanged ||
                           crossedLoadBoundary ||
                           (hasActiveRate &&
                            GetSecondsBetweenTicks(lastTicks, nowTicks) >= DynamicProgressCheckpointSeconds);
@@ -721,7 +721,7 @@ internal static class FarmingSkillSystem
         ApplyPlantDynamicProgress(plant, ref growTime);
     }
 
-    internal static void UpdatePlantDynamicProgress(Plant plant, bool forceCheckpoint = false)
+    internal static void UpdatePlantDynamicProgress(Plant plant, bool forceCheckpoint = false, bool forFertilizer = false)
     {
         if (!TryGetPlantZdo(plant, requireOwner: true, out ZDO? zdo))
         {
@@ -729,7 +729,7 @@ internal static class FarmingSkillSystem
         }
 
         bool hasState = HasDynamicState(zdo!, PlantDynamicLastTicksKey);
-        if (!hasState && !IsPlantDynamicGrowthConfigured())
+        if (!hasState && !forFertilizer && !IsPlantDynamicGrowthConfigured())
         {
             return;
         }
@@ -742,7 +742,7 @@ internal static class FarmingSkillSystem
         long lastTicks = zdo!.GetLong(PlantDynamicLastTicksKey, 0L);
         if (lastTicks <= 0L)
         {
-            if (currentLoadedBonusRate <= DynamicRateEpsilon &&
+            if (!forFertilizer && currentLoadedBonusRate <= DynamicRateEpsilon &&
                 currentUnloadedBonusRate <= DynamicRateEpsilon)
             {
                 return;
@@ -849,6 +849,29 @@ internal static class FarmingSkillSystem
         double remainingWork = Math.Max(0.0, requiredWork - accumulatedWork);
         remainingSeconds = (float)(remainingWork / Math.Max(1f, loadedMultiplier));
         return true;
+    }
+
+    // Settle weather and pollination up to this instant before pricing paid work.
+    // The returned mutation grants credit only after the selected stack is debited.
+    internal static Action PrepareFertilizerCredit(Component target, ZDO zdo, double seconds, bool finishes)
+    {
+        string workKey, rateKey;
+        if (target is Plant plant)
+        {
+            UpdatePlantDynamicProgress(plant, forceCheckpoint: true, forFertilizer: true);
+            workKey = PlantDynamicBonusWorkKey;
+            rateKey = PlantDynamicLoadedBonusRateKey;
+        }
+        else
+        {
+            UpdateForagingDynamicProgress((Pickable)target, forFertilizer: true);
+            workKey = ForagingDynamicBonusWorkKey;
+            rateKey = ForagingDynamicLoadedBonusRateKey;
+        }
+        double total = ReadNonNegativeFloat(zdo, workKey) + seconds * (1d + ReadNonNegativeFloat(zdo, rateKey));
+        // Vanilla compares elapsed > required. Leave enough room for float rounding on a long timer.
+        float paidWork = (float)(finishes ? total + Math.Max(0.01d, total * 1e-6d) : total);
+        return () => zdo.Set(workKey, paidWork);
     }
 
     private static void ApplyPlantDynamicProgress(Plant plant, ref float growTime)

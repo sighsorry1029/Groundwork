@@ -425,6 +425,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<float> PlantGrowSpeedFactor = null!;
         internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<Toggle> EnableCultivationYaml = null!;
+        internal ConfigEntry<Toggle> EnableFertilizer = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
         internal ConfigEntry<HoverHintMode> ForagingHoverHint = null!;
         internal ConfigEntry<HoverHintMode> BeehiveHoverHint = null!;
@@ -451,6 +452,8 @@ public class GroundworkPlugin : BaseUnityPlugin
             const string scytheGroup = "7 - Scythe";
             EnableCultivationYaml = plugin.config(plantsAndForagingGroup, "Enable Cultivation YAML", Toggle.On,
                 "Apply cultivation.v2.yml forage planting recipes and seed drops. Off preserves the file, existing plantings, and seed items.", synchronizedSetting: true);
+            EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.Off,
+                "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
             SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
                 new ConfigDescription("Multiplier for cultivation.v2.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
                     new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
