@@ -422,16 +422,19 @@ public static class NativePlantingProbe
                 externalSeed = (BepInEx.Configuration.ConfigEntry<bool>)plantations.Instance.GetType()
                     .GetField("CE_RD_RaspberryBush_VanillaSeedDropEnabled").GetValue(null);
             bool previousProvider = externalSeed?.Value ?? false;
-            GameObject PlantFromBag()
+            GameObject PlantFromBag(bool direct = false)
             {
                 Vector3 pos = point + Vector3.right * ++count;
                 var pending = Activator.CreateInstance(pendingType, Instance | BindingFlags.Public, null,
                     new object[] { bush.name, true, pos, Quaternion.identity }, null);
-                pendingField.SetValue(null, pending);
+                pendingField.SetValue(null, direct ? null : pending);
                 creating = true;
                 try { Player.PlacePiece(piece, pos, Quaternion.identity, doAttack: false); }
                 finally { creating = false; pendingField.SetValue(null, null); TerrainModifier.SetTriggerOnPlaced(false); }
-                var created = (GameObject)pendingType.GetField("Created", Instance).GetValue(pending);
+                var created = direct
+                    ? UnityEngine.Object.FindObjectsByType<Pickable>(FindObjectsSortMode.None)
+                        .Single(p => Vector3.Distance(p.transform.position, pos) < 0.02f && State(p) != null).gameObject
+                    : (GameObject)pendingType.GetField("Created", Instance).GetValue(pending);
                 spawned.Add(created);
                 return created;
             }
@@ -448,10 +451,10 @@ public static class NativePlantingProbe
             try
             {
                 Add(Bag, 2);
-                var first = PlantFromBag();
+                var first = PlantFromBag(direct: true);
                 var second = PlantFromBag();
                 Check(State(first).GetInt(key) == 0 && State(second).GetInt(key) == 0, "Unpaid creation recorded a seed");
-                Player.ConsumeResources(piece.m_resources, 0);
+                Player.ConsumeResources(new[] { new Piece.Requirement { m_resItem = input, m_amount = 1 } }, 0);
                 Player.ConsumeResources(piece.m_resources, 0);
                 Check(State(first).GetInt(key) == hash && State(second).GetInt(key) == hash && Count() == 0, "Batch seed charges were not recorded");
                 var id = State(first).m_uid;
@@ -499,6 +502,19 @@ public static class NativePlantingProbe
                 Player.ConsumeResources(piece.m_resources, 0);
                 Uproot(unpaid);
                 Check(Drops().Length == 2, "Wild or unpaid forage produced a refund");
+
+                var previousFrame = PlantFromBag(direct: true);
+                yield return null;
+                var originalSeed = input;
+                try
+                {
+                    input = piece.m_resources[0].m_resItem;
+                    Add(Bag, 1);
+                    Player.ConsumeResources(piece.m_resources, 0);
+                    Check(Count() == 0 && State(previousFrame).GetInt(key) == 0, "A later seed expenditure paid for an earlier free plant");
+                }
+                finally { input = originalSeed; }
+                Uproot(previousFrame);
 
                 // Exercise the original client send/flush methods with controlled pending updates.
                 // The isolated server has no second peer, so this checks queue ordering only.

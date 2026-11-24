@@ -9,34 +9,34 @@ namespace Groundwork;
 internal static class ForageSeedRefund
 {
     private static readonly int SeedKey = "Groundwork.Cultivation.PaidSeed".GetStableHashCode();
-    private static readonly List<ZDOID> AwaitingPayment = [];
-    private static Piece.Requirement[]? _cost;
+    private static readonly List<(long Order, ZDOID Plant, ItemDrop Seed)> AwaitingPayment = [];
+    private static long _placementOrder;
+    private static int _frame;
     private static Player? _payer;
+    private static BagDebit? _currentDebit;
 
     internal static void TrackPlacement(Player player, Piece placed, ZDO state, Piece.Requirement[] cost)
     {
-        if (!MassPlantingSystem.HasCultivationPlacement(placed.gameObject, out bool materialCommitted) ||
-            cost.Length != 1 || cost[0].m_resItem == null || cost[0].m_amount != 1 ||
+        if (cost.Length != 1 || cost[0].m_resItem == null || cost[0].m_amount != 1 ||
             player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(placed.FreeBuildKey())) return;
 
-        if (materialCommitted)
+        if (MassPlantingSystem.HasCommittedCultivationSeed(placed.gameObject))
         {
             // CraftFrom's exact-creation receipt already committed the bag or chest seed.
             state.Set(SeedKey, cost[0].m_resItem.name.GetStableHashCode());
             return;
         }
         // A batch charges its extra plants first. Player.Update then pays for the first plant.
-        if (_payer != player || !ReferenceEquals(_cost, cost)) ClearPayments();
+        if (_payer != player || _frame != Time.frameCount) ClearPayments();
         _payer = player;
-        _cost = cost;
-        AwaitingPayment.Add(state.m_uid);
+        _frame = Time.frameCount;
+        AwaitingPayment.Add((++_placementOrder, state.m_uid, cost[0].m_resItem));
     }
 
     internal static void ClearPayments()
     {
         AwaitingPayment.Clear();
         _payer = null;
-        _cost = null;
     }
 
     internal static void EndPlayerUpdate(Player player)
@@ -44,28 +44,59 @@ internal static class ForageSeedRefund
         if (ReferenceEquals(player, _payer)) ClearPayments();
     }
 
+    // Inventory callbacks can re-enter ConsumeResources. Only credit each observed debit once,
+    // and only to plants that already existed when that call started.
+    private sealed class BagDebit(Player payer, ItemDrop seed, int before, BagDebit? parent)
+    {
+        internal readonly Player Payer = payer;
+        internal readonly ItemDrop Seed = seed;
+        internal readonly int Before = before;
+        internal readonly long LastPlant = _placementOrder;
+        internal readonly BagDebit? Parent = parent;
+        internal int NestedRemoval;
+    }
+
     [HarmonyPatch(typeof(Player), nameof(Player.ConsumeResources))]
     private static class BagPayment
     {
-        private static void Prefix(Player __instance, Piece.Requirement[] requirements, out int __state)
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(Player __instance, Piece.Requirement[] requirements, int qualityLevel, int multiplier, out BagDebit? __state)
         {
-            __state = ReferenceEquals(requirements, _cost) && __instance == _payer
-                ? __instance.GetInventory().CountItems(requirements[0].m_resItem.m_itemData.m_shared.m_name) : -1;
+            __state = null;
+            if (_payer != __instance || _frame != Time.frameCount || qualityLevel != 0 || multiplier <= 0 ||
+                requirements.Length != 1 || requirements[0].m_amount != 1) return;
+            ItemDrop seed = requirements[0].m_resItem;
+            foreach (var pending in AwaitingPayment)
+            {
+                if (pending.Seed != seed) continue;
+                __state = _currentDebit = new BagDebit(__instance, seed, __instance.GetInventory().CountItems(seed.m_itemData.m_shared.m_name), _currentDebit);
+                break;
+            }
         }
 
         // Inventory.Changed listeners can throw after removal. Count the actual payment on either exit.
-        private static void Finalizer(Player __instance, Piece.Requirement[] requirements, int multiplier, int __state)
+        private static void Finalizer(Player __instance, int multiplier, BagDebit? __state)
         {
-            if (__state < 0 || !ReferenceEquals(requirements, _cost) || __instance != _payer) return;
-            ItemDrop seed = requirements[0].m_resItem;
-            int removed = __state - __instance.GetInventory().CountItems(seed.m_itemData.m_shared.m_name);
-            int paid = Math.Min(Math.Min(removed, multiplier), AwaitingPayment.Count);
-            for (int i = 0; i < paid; i++)
+            if (__state == null) return;
+            _currentDebit = __state.Parent;
+            ItemDrop seed = __state.Seed;
+            int removed = Math.Max(0, __state.Before - __instance.GetInventory().CountItems(seed.m_itemData.m_shared.m_name));
+            for (var outer = __state.Parent; outer != null; outer = outer.Parent)
             {
-                int last = AwaitingPayment.Count - 1;
-                ZDO? state = ZDOMan.instance.GetZDO(AwaitingPayment[last]);
+                if (outer.Payer != __instance || outer.Seed != seed) continue;
+                outer.NestedRemoval += removed;
+                break;
+            }
+            if (__instance != _payer || _frame != Time.frameCount) return;
+            int paid = Math.Min(removed - __state.NestedRemoval, multiplier);
+            for (int i = AwaitingPayment.Count - 1; i >= 0 && paid > 0; i--)
+            {
+                var pending = AwaitingPayment[i];
+                if (pending.Seed != seed || pending.Order > __state.LastPlant) continue;
+                ZDO? state = ZDOMan.instance.GetZDO(pending.Plant);
                 if (state != null && state.IsOwner()) state.Set(SeedKey, seed.name.GetStableHashCode());
-                AwaitingPayment.RemoveAt(last);
+                AwaitingPayment.RemoveAt(i);
+                paid--;
             }
             if (AwaitingPayment.Count == 0) ClearPayments();
         }

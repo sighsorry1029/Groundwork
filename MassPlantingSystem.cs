@@ -2206,11 +2206,10 @@ internal static class MassPlantingSystem
         SynchronizePlacedPlant(pickable.transform, zdo, pendingPlacement.Position, pendingPlacement.Rotation);
     }
 
-    internal static bool HasCultivationPlacement(GameObject created, out bool materialCommitted)
+    internal static bool HasCommittedCultivationSeed(GameObject created)
     {
         var pending = _pendingPlantPlacement;
-        materialCommitted = pending?.MaterialCommitted == true;
-        return pending != null && pending.IsPickable && pending.Consumed && pending.Created == created;
+        return pending != null && pending.IsPickable && pending.Consumed && pending.Created == created && pending.MaterialCommitted;
     }
 
     private static void SyncPlacedPlantZdoFallback(Piece prefabPiece, Plant? prefabPlant, Vector3 position, Quaternion rotation)
