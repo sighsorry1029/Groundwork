@@ -134,6 +134,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         RunShutdownStep(nameof(FarmingSkillTooltipPosition), FarmingSkillTooltipPosition.Clear);
         RunShutdownStep(nameof(GrowthOverrideSystem), GrowthOverrideSystem.Shutdown);
         RunShutdownStep(nameof(CultivationSystem), CultivationSystem.Shutdown);
+        RunShutdownStep(nameof(CultivatorMenuHint), CultivatorMenuHint.Clear);
         RunShutdownStep(nameof(GroundworkSeedItems), GroundworkSeedItems.Shutdown);
         RunShutdownStep(nameof(PlantationsSeedCompat), PlantationsSeedCompat.Shutdown);
         RunShutdownStep(nameof(PickedVisualSystem), PickedVisualSystem.Shutdown);

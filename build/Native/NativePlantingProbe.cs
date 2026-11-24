@@ -83,6 +83,7 @@ public static class NativePlantingProbe
             ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
             ("FertilizerHotbar", f => f.FertilizerHotbar()),
             ("SoilAtMaturity", f => f.SoilAtMaturity()),
+            ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
@@ -547,6 +548,80 @@ public static class NativePlantingProbe
                 toggle.BoxedValue = initial;
                 if (externalSeed != null) externalSeed.Value = previousProvider;
                 spawned.AddRange(Drops().Select(drop => drop.gameObject));
+            }
+        }
+
+        internal IEnumerator CultivatorMenuHint()
+        {
+            var menu = Hud.instance.m_buildUi;
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var toggle = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Natural Pickable Removal")];
+            var prefabs = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Natural Pickable Removal Prefabs")];
+            var oldToggle = toggle.BoxedValue;
+            var oldPrefabs = prefabs.BoxedValue;
+            var binding = ZInput.instance.GetButtonDef("Remove");
+            string oldBinding = binding.DisplayNameOverride;
+            try
+            {
+                var tool = Bag.AddItem("Cultivator", 1, 1, 0, 0L, "", false);
+                Check(tool != null && Player.EquipItem(tool, false), "Could not equip the cultivator");
+                toggle.BoxedValue = Enum.Parse(toggle.SettingType, "Off");
+                menu.OpenBuildMenu();
+                var header = menu.transform.Find("bar/SelectionWindow/TabContainer");
+                var hint = header.Find("Groundwork_CultivatorMenuHint");
+                Check(hint && hint.gameObject.activeInHierarchy, "Cultivator tip missing from the original build menu");
+                var label = hint.GetComponentInChildren<TMPro.TextMeshProUGUI>();
+                var icon = hint.GetComponentInChildren<UnityEngine.UI.Image>();
+                string planted = Localization.instance.Localize("$groundwork_uproot_hint");
+                string wild = Localization.instance.Localize("$groundwork_uproot_hint_wild");
+                Check(label.enabled && label.text == planted && icon.enabled && icon.sprite.name == "mouse3_icon",
+                    "Default remove binding did not use the middle-click sprite and planted-only tip");
+                prefabs.BoxedValue = "Pickable_Thistle";
+                toggle.BoxedValue = Enum.Parse(toggle.SettingType, "On");
+                yield return null;
+                yield return null;
+                Check(label.text == wild, "Open menu did not show enabled wild targets");
+                prefabs.BoxedValue = "";
+                yield return null;
+                yield return null;
+                Check(label.text == planted, "An empty allowlist still advertised wild removal");
+                binding.DisplayNameOverride = "F8";
+                menu.OpenBuildMenu();
+                Check(!icon.enabled && label.text.Contains("F8") && label.text.Contains(planted), "Reassigned remove binding kept the mouse icon");
+                var previousInput = (ZInput.InputSource)AccessTools.Field(typeof(ZInput), "s_inputSwitchingMode").GetValue(null);
+                try
+                {
+                    ZInput.SetInputSwitchingMode(ZInput.InputSource.GamepadOnly);
+                    yield return null;
+                    yield return null;
+                    string padKey = ZInput.instance.GetBoundKeyString("JoyRemove", true);
+                    Check(padKey.Contains("<sprite") && label.text.Contains(padKey) && !icon.enabled,
+                        "Switching to gamepad did not show the active controller's remove glyph");
+                }
+                finally
+                {
+                    ZInput.SetInputSwitchingMode(ZInput.InputSource.KeyboardMouseOnly);
+                    ZInput.SetInputSwitchingMode(previousInput);
+                }
+                var tabs = header.Find("Tabs").gameObject;
+                tabs.SetActive(true);
+                try
+                {
+                    yield return null;
+                    yield return null;
+                    Check(!label.enabled && !icon.enabled, "Tip overlapped the category tabs");
+                }
+                finally { tabs.SetActive(false); }
+                menu.Close();
+                Check(!hint.gameObject.activeInHierarchy && header.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true).Contains(label),
+                    "Reopening the menu replaced the hint or closing left it visible");
+            }
+            finally
+            {
+                binding.DisplayNameOverride = oldBinding;
+                toggle.BoxedValue = oldToggle;
+                prefabs.BoxedValue = oldPrefabs;
+                menu.Close();
             }
         }
 

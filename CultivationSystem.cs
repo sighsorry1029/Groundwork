@@ -778,7 +778,9 @@ internal static class CultivationSystem
     internal static bool RestrictsCultivatorRemoval(Player player) =>
         !_originalCanRemove && IsUsingCultivator(player);
 
-    private static bool IsUsingCultivator(Player player) =>
+    internal static bool HasNaturalRemovalTargets => NaturalRemovalTargets.Count > 0;
+
+    internal static bool IsUsingCultivator(Player player) =>
         _cultivatorTable != null && GameAccess.RightItem(player)?.m_shared?.m_buildPieces == _cultivatorTable;
 
     private sealed class Registration
