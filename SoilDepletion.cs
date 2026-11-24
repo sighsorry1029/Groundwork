@@ -46,7 +46,7 @@ internal static class SoilDepletion
             AccessTools.DeclaredMethod(typeof(TerrainComp), "Save", [typeof(bool)]));
     }
 
-    private static int Radius => GroundworkPlugin.Settings.Farming.DepleteSoilOnMaturity?.Value switch
+    private static int Radius => !ValheimCuisineCompat.CanProtectSoil ? -1 : GroundworkPlugin.Settings.Farming.DepleteSoilOnMaturity?.Value switch
     {
         GroundworkPlugin.SoilDepletionMode.On => 0,
         GroundworkPlugin.SoilDepletionMode.ThreeByThree => 1,
@@ -294,18 +294,40 @@ internal static class SoilDepletion
         // Query only the sectors that contain these texels, once per batch. A border
         // texel can be shared by plants rooted on opposite sides of a zone boundary.
         Sectors.Clear();
+        float reach = ValheimCuisineCompat.MarkerSearchRadius;
         foreach (var cell in cells.Keys)
         {
             var corner = map.VertexMaskToWorld(cell.x, cell.y);
-            Sectors.Add(ZoneSystem.GetZone(corner));
-            Sectors.Add(ZoneSystem.GetZone(corner + Vector3.right * map.m_scale));
-            Sectors.Add(ZoneSystem.GetZone(corner + Vector3.forward * map.m_scale));
-            Sectors.Add(ZoneSystem.GetZone(corner + new Vector3(map.m_scale, 0f, map.m_scale)));
+            var min = ZoneSystem.GetZone(corner - new Vector3(reach, 0f, reach));
+            var max = ZoneSystem.GetZone(corner + new Vector3(map.m_scale + reach, 0f, map.m_scale + reach));
+            for (int z = min.y; z <= max.y; z++)
+            for (int x = min.x; x <= max.x; x++)
+                Sectors.Add(new Vector2s((short)x, (short)z));
         }
         Objects.Clear();
         foreach (var sector in Sectors) ZDOMan.instance.FindSectorObjects(sector, default, Objects);
         foreach (var state in Objects)
         {
+            if (reach > 0 && state.GetPrefab() == ValheimCuisineCompat.MarkerHash)
+            {
+                // Check the stored disk against each touched texel, including edges on
+                // adjacent terrain owners. This also works for unloaded marker objects.
+                var at = state.GetPosition();
+                float r = state.GetFloat(ValheimCuisineCompat.RadiusKey, 3f);
+                map.WorldToVertexMask(at - new Vector3(r, 0f, r), out int left, out int bottom);
+                map.WorldToVertexMask(at + new Vector3(r, 0f, r), out int right, out int top);
+                for (int row = Math.Max(0, bottom - 1); row <= Math.Min(map.m_width, top + 1); row++)
+                for (int col = Math.Max(0, left - 1); col <= Math.Min(map.m_width, right + 1); col++)
+                {
+                    var tile = new Vector2i(col, row);
+                    if (!cells.ContainsKey(tile)) continue;
+                    var corner = map.VertexMaskToWorld(col, row);
+                    float dx = at.x - Mathf.Clamp(at.x, corner.x, corner.x + map.m_scale);
+                    float dz = at.z - Mathf.Clamp(at.z, corner.z, corner.z + map.m_scale);
+                    if (dx * dx + dz * dz <= r * r) cells.Remove(tile);
+                }
+                continue;
+            }
             map.WorldToVertexMask(state.GetPosition(), out int x, out int y);
             var cell = new Vector2i(x, y);
             if (!cells.TryGetValue(cell, out bool center)) continue;
@@ -364,6 +386,6 @@ internal static class SoilDepletion
     [HarmonyPatch(typeof(ZNetScene), nameof(ZNetScene.Shutdown))]
     private static class WorldShutdown
     {
-        private static void Prefix() { Flush(); Clear(); }
+        private static void Prefix() { Flush(); Clear(); ValheimCuisineCompat.EndWorld(); }
     }
 }

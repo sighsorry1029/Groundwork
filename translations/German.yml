@@ -151,3 +151,4 @@ groundwork_fertilizer_unavailable: "Dieses Ziel kann gerade nicht gedüngt werde
 groundwork_forage_needs_soil: "Bestelle den Boden, damit diese Pflanze wieder reifen kann."
 groundwork_fertilizer_wait_for_plant: "Der Zustand der Pflanze wird geprüft. Versuche es gleich noch einmal mit dem Dünger."
 groundwork_cost_or: "oder"
+groundwork_wrong_soil: 'Diese Pflanze kann auf diesem Boden nicht wachsen.'

@@ -16,6 +16,7 @@ using UnityEngine;
 namespace Groundwork;
 
 [BepInPlugin(ModGUID, ModName, ModVersion)]
+[BepInDependency(ValheimCuisineCompat.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PlantEverythingCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PlantationsSeedCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PathOfValheimanCompatSystem.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -49,6 +50,7 @@ public class GroundworkPlugin : BaseUnityPlugin
     private readonly Harmony _harmony = new(ModGUID);
     private FileSystemWatcher? _watcher;
     private Coroutine? _yamlReloadCoroutine;
+    private bool _terrainFileChanged, _cuisineFileChanged;
 
     internal static GroundworkPlugin? Instance { get; private set; }
 
@@ -110,6 +112,7 @@ public class GroundworkPlugin : BaseUnityPlugin
             Settings.Bind(this);
             _ = ConfigSync.AddLockingConfigEntry(Settings.General.LockConfiguration);
             InitializeSyncedYamlValue();
+            ValheimCuisineCompat.Initialize(_harmony);
             PathOfValheimanCompatSystem.Initialize(_harmony);
             GrowthOverrideSystem.Initialize(this, ConfigSync);
             GroundworkConfigLoader.EnsureLocalFileExists(YamlConfigDirectoryPath, TerrainToolsYamlFilePath);
@@ -139,6 +142,7 @@ public class GroundworkPlugin : BaseUnityPlugin
     {
         RunShutdownStep("Harmony patches", _harmony.UnpatchSelf);
         RunShutdownStep(nameof(SoilDepletion), SoilDepletion.Clear);
+        RunShutdownStep(nameof(ValheimCuisineCompat), ValheimCuisineCompat.Shutdown);
         RunShutdownStep(nameof(PlayerPlacePieceGroundworkPatch), PlayerPlacePieceGroundworkPatch.ClearContext);
         RunShutdownStep(nameof(FarmingSkillTooltipPosition), FarmingSkillTooltipPosition.Clear);
         RunShutdownStep(nameof(GrowthOverrideSystem), GrowthOverrideSystem.Shutdown);
@@ -223,10 +227,11 @@ public class GroundworkPlugin : BaseUnityPlugin
         }
 
         Directory.CreateDirectory(YamlConfigDirectoryPath);
-        _watcher = new FileSystemWatcher(YamlConfigDirectoryPath, TerrainToolsYamlFileName);
+        _watcher = new FileSystemWatcher(YamlConfigDirectoryPath, "*.yml");
         _watcher.Changed += OnYamlFileChanged;
         _watcher.Created += OnYamlFileChanged;
         _watcher.Renamed += OnYamlFileChanged;
+        _watcher.Deleted += OnYamlFileChanged;
         _watcher.IncludeSubdirectories = false;
         _watcher.SynchronizingObject = ThreadingHelper.SynchronizingObject;
         _watcher.EnableRaisingEvents = true;
@@ -239,6 +244,13 @@ public class GroundworkPlugin : BaseUnityPlugin
             return;
         }
 
+        bool Matches(string file) => string.Equals(e.Name, file, StringComparison.OrdinalIgnoreCase) ||
+            e is RenamedEventArgs rename && string.Equals(rename.OldName, file, StringComparison.OrdinalIgnoreCase);
+        bool terrain = Matches(TerrainToolsYamlFileName);
+        bool cuisine = ValheimCuisineCompat.Installed && Matches(ValheimCuisineCompat.FileName);
+        if (!terrain && !cuisine) return;
+        _terrainFileChanged |= terrain;
+        _cuisineFileChanged |= cuisine;
         ScheduleLocalYamlReload();
     }
 
@@ -254,8 +266,10 @@ public class GroundworkPlugin : BaseUnityPlugin
         _yamlReloadCoroutine = null;
         if (_yamlAuthorityMode == YamlAuthorityMode.LocalFiles)
         {
-            ReloadLocalYaml();
+            if (_terrainFileChanged) ReloadLocalYaml();
+            if (_cuisineFileChanged) ValheimCuisineCompat.ReloadFile();
         }
+        _terrainFileChanged = _cuisineFileChanged = false;
     }
 
     private void CancelPendingYamlReload()
@@ -364,6 +378,7 @@ public class GroundworkPlugin : BaseUnityPlugin
 
     private void DisposeWatcher()
     {
+        _terrainFileChanged = _cuisineFileChanged = false;
         CancelPendingYamlReload();
         if (_watcher == null)
         {

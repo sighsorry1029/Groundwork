@@ -85,3 +85,4 @@ groundwork_fertilizer_unavailable: "This target cannot be fertilized right now."
 groundwork_forage_needs_soil: "Cultivate the soil to let this plant ripen again."
 groundwork_fertilizer_wait_for_plant: "Wait a moment for the plant's health check, then try fertilizing again."
 groundwork_cost_or: "or"
+groundwork_wrong_soil: 'This crop cannot grow in this soil.'

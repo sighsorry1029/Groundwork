@@ -63,7 +63,7 @@ internal static class PlayerUpdateGroundworkPatch
 [HarmonyPatch(typeof(Player), "UpdatePlacementGhost")]
 internal static class PlayerUpdatePlacementGhostGroundworkPatch
 {
-    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
+    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Prefix(
         Player __instance,
         out GrowthOverrideSystem.PieceBiomeOverrideState __state)
@@ -71,7 +71,7 @@ internal static class PlayerUpdatePlacementGhostGroundworkPatch
         __state = GrowthOverrideSystem.BeginPlacementBiomeOverride(__instance);
     }
 
-    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
+    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Postfix(Player __instance)
     {
         MassPlantingSystem.TrySnapPlacementGhost(__instance);
@@ -122,9 +122,10 @@ internal static class PlayerStartGroundworkPatch
 [HarmonyPatch(typeof(ZNetScene), "Awake")]
 internal static class ZNetSceneAwakeGroundworkPatch
 {
-    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
+    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Postfix(ZNetScene __instance)
     {
+        ValheimCuisineCompat.WorldReady();
         GroundworkSeedItems.EnsureItems(ObjectDB.instance, __instance);
         PickedVisualSystem.InvalidateCache();
         GrowthOverrideSystem.OnZNetSceneReady(__instance);
@@ -201,6 +202,7 @@ internal static class PlantAwakeGroundworkPatch
 [HarmonyPatch(typeof(Plant), "UpdateHealth")]
 internal static class PlantUpdateHealthGroundworkPatch
 {
+    [HarmonyAfter(ValheimCuisineCompat.Guid)]
     private static void Prefix(
         Plant __instance,
         out GrowthOverrideSystem.PlantBiomeOverrideState __state)
@@ -208,6 +210,7 @@ internal static class PlantUpdateHealthGroundworkPatch
         __state = GrowthOverrideSystem.BeginPlantHealthBiomeOverride(__instance);
     }
 
+    [HarmonyBefore(ValheimCuisineCompat.Guid)]
     private static Exception? Finalizer(
         GrowthOverrideSystem.PlantBiomeOverrideState __state,
         Exception? __exception)

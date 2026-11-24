@@ -249,6 +249,8 @@ public class Localizer
                      .Where(file => FileExtensions.Contains(Path.GetExtension(file))))
         {
             string[] parts = Path.GetFileNameWithoutExtension(file).Split('.');
+            if (string.Equals(file, Path.Combine(Groundwork.GroundworkPlugin.YamlConfigDirectoryPath,
+                    Groundwork.ValheimCuisineCompat.FileName), StringComparison.OrdinalIgnoreCase)) continue;
             if (parts.Length < 2)
             {
                 continue;

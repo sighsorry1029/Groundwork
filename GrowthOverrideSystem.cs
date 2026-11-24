@@ -407,14 +407,17 @@ internal static class GrowthOverrideSystem
         if (piece == null ||
             plant == null ||
             !TryGetPlantRule(plant, out ResolvedPlantRule rule) ||
-            !rule.HasBiomeOverride ||
-            piece.m_onlyInBiome == rule.BiomeMask)
+            !rule.HasBiomeOverride)
         {
             return default;
         }
 
-        PieceBiomeOverrideState state = new(piece, piece.m_onlyInBiome, rule.BiomeMask);
-        piece.m_onlyInBiome = rule.BiomeMask;
+        // Cuisine retries the vanilla ghost check with an empty mask. Evaluate explicit
+        // YAML at the final position so that retry cannot reinstall its rejected mask.
+        var temporaryMask = ValheimCuisineCompat.Installed ? Heightmap.Biome.None : rule.BiomeMask;
+        if (piece.m_onlyInBiome == temporaryMask) return default;
+        PieceBiomeOverrideState state = new(piece, piece.m_onlyInBiome, temporaryMask);
+        piece.m_onlyInBiome = temporaryMask;
         return state;
     }
 
@@ -428,7 +431,7 @@ internal static class GrowthOverrideSystem
 
     internal static void CheckCultivationPlacementBiome(Player player)
     {
-        if (PathOfValheimanCompatSystem.IsActive && player.GetPlacementStatus() == Player.PlacementStatus.Valid &&
+        if ((PathOfValheimanCompatSystem.IsActive || ValheimCuisineCompat.Installed) && player.GetPlacementStatus() == Player.PlacementStatus.Valid &&
             GameAccess.PlacementGhost(player) is GameObject plantGhost &&
             plantGhost.GetComponent<Plant>() is Plant plant &&
             TryGetPlantRule(plant, out ResolvedPlantRule rule) && rule.HasBiomeOverride &&
@@ -450,17 +453,17 @@ internal static class GrowthOverrideSystem
 
     internal static bool IsPlantBiomeAllowed(
         Plant? plant,
-        Heightmap.Biome liveAllowedBiomes,
+        Piece piece,
         Heightmap? heightmap,
         Vector3 position)
     {
-        Heightmap.Biome allowedBiomes = liveAllowedBiomes;
         if (TryGetPlantRule(plant, out ResolvedPlantRule rule) && rule.HasBiomeOverride)
         {
-            allowedBiomes = rule.BiomeMask;
+            return IsBiomeAllowed(rule.BiomeMask, heightmap, position);
         }
 
-        return IsBiomeAllowed(allowedBiomes, heightmap, position);
+        return IsBiomeAllowed(piece.m_onlyInBiome, heightmap, position) ||
+               (ValheimCuisineCompat.Installed && ValheimCuisineCompat.IgnoresBiome(position, piece.gameObject.name));
     }
 
     internal static bool IsBiomeAllowed(Heightmap.Biome allowedBiomes, Heightmap? heightmap, Vector3 position)

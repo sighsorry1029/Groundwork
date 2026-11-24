@@ -101,6 +101,10 @@ Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover
 
 ## Terrain tools
 
+With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Its commented examples show how to set a fixed price or a choice of materials for each of Cuisine's six soils. Uncomment an entry to override that soil. Removing it restores the current Cuisine price, including changes made during play. Keep Cuisine soil costs in this file. Cuisine controls their radius, effects, availability, mushroom recipes and harvest returns.
+
+Groundwork checks Cuisine's soil restrictions at each grid or batch planting position. Cuisine can allow a crop outside its usual biome unless the server sets an explicit biome in `plants.yml`. Soil depletion preserves cultivated cells covered by Cuisine soil.
+
 `Groundwork.yml` groups settings by tool and action. This example sets the base price of Raise Ground to two stone and allows a radius from 1 to 5 meters. It also increases the digging caps for the Blackmetal Pickaxe.
 
 ```yaml

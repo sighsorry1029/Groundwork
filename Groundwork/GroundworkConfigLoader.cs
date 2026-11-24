@@ -28,10 +28,10 @@ internal static class GroundworkConfigLoader
         }
     }
 
-    internal static bool TryParseTerrainToolsYaml(string yamlText, out IReadOnlyList<NormalizedTerrainToolConfig>? configs)
+    internal static bool TryParseTerrainToolsYaml(string yamlText, out IReadOnlyList<NormalizedTerrainToolConfig>? configs, string source = "Groundwork.yml")
     {
         configs = null;
-        if (!TryParseTerrainToolBlocks(yamlText, out Dictionary<string, Dictionary<string, TerrainToolPieceConfig>>? parsed))
+        if (!TryParseTerrainToolBlocks(yamlText, source, out Dictionary<string, Dictionary<string, TerrainToolPieceConfig>>? parsed))
         {
             return false;
         }
@@ -103,6 +103,7 @@ internal static class GroundworkConfigLoader
 
     private static bool TryParseTerrainToolBlocks(
         string yamlText,
+        string source,
         out Dictionary<string, Dictionary<string, TerrainToolPieceConfig>>? parsed)
     {
         parsed = null;
@@ -152,7 +153,7 @@ internal static class GroundworkConfigLoader
                             var config = DeserializeYamlNode<TerrainToolPieceConfig>(remainingFields) ?? new TerrainToolPieceConfig();
                             config.Alternatives = ReadAlternatives(costs, choices);
                             if (config.Alternatives.Length == 0)
-                                GroundworkPlugin.ModLogger.LogWarning($"Invalid cost.or in '{rootKey}:{name}'. Expected one or more item names with positive costs. Placement disabled.");
+                                GroundworkPlugin.ModLogger.LogWarning($"Invalid cost.or in {source} '{rootKey}:{name}'. Expected one or more item names with positive costs.");
                             configs.Add(name, config);
                         }
                         else if (DeserializeYamlNode<TerrainToolPieceConfig>(fields) is { } config)
@@ -162,7 +163,7 @@ internal static class GroundworkConfigLoader
                 }
                 catch (Exception entryException)
                 {
-                    GroundworkPlugin.ModLogger.LogWarning($"Skipping Groundwork.yml block '{rootKey}': {entryException.Message}");
+                    GroundworkPlugin.ModLogger.LogWarning($"Skipping {source} block '{rootKey}': {entryException.Message}");
                 }
             }
 
@@ -170,7 +171,7 @@ internal static class GroundworkConfigLoader
         }
         catch (Exception exception)
         {
-            GroundworkPlugin.ModLogger.LogError($"Failed to parse Groundwork.yml: {exception.Message}");
+            GroundworkPlugin.ModLogger.LogError($"Failed to parse {source}: {exception.Message}");
             return false;
         }
     }

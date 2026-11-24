@@ -144,6 +144,7 @@ internal static class TerrainToolRangeSystem
 
         foreach (NormalizedTerrainToolConfig config in configs)
         {
+            if (ValheimCuisineCompat.OwnsSoil(config.PiecePrefabName)) continue;
             if (!RuleConfigsByTool.TryGetValue(config.ToolPrefabName, out List<NormalizedTerrainToolConfig>? toolConfigs))
             {
                 toolConfigs = [];
@@ -489,7 +490,7 @@ internal static class TerrainToolRangeSystem
         }
     }
 
-    private static Piece? FindPiece(PieceTable pieceTable, string piecePrefabName)
+    internal static Piece? FindPiece(PieceTable pieceTable, string piecePrefabName)
     {
         foreach (GameObject piecePrefab in pieceTable.m_pieces)
         {
@@ -515,7 +516,7 @@ internal static class TerrainToolRangeSystem
         return null;
     }
 
-    private static Piece.Requirement[] BuildRequirements(ObjectDB objectDb, NormalizedTerrainToolConfig config)
+    internal static Piece.Requirement[] BuildRequirements(ObjectDB objectDb, NormalizedTerrainToolConfig config)
     {
         List<Piece.Requirement> requirements = new();
         string configId = $"{config.ToolPrefabName}:{config.PiecePrefabName}";
@@ -558,7 +559,7 @@ internal static class TerrainToolRangeSystem
     }
 
     internal static TerrainAlternativeCost? AlternativesFor(Piece? piece) =>
-        piece && RulesByPiece.TryGetValue(piece!, out var rule) ? rule.Alternatives : null;
+        !piece ? null : RulesByPiece.TryGetValue(piece!, out var rule) ? rule.Alternatives : ValheimCuisineCompat.GetAlternatives(piece!);
 
     private static Piece.Requirement[] BuildScaledRequirements(Piece.Requirement[] baseRequirements, float multiplier)
     {

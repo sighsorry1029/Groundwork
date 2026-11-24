@@ -86,6 +86,7 @@ public static class NativePlantingProbe
             ("SoilFootprint", f => f.SoilFootprint()),
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("TerrainAlternativeCosts", f => f.TerrainAlternativeCosts()),
+            ("CuisineSoils", f => f.CuisineSoils()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
@@ -93,7 +94,8 @@ public static class NativePlantingProbe
         bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
         {
-            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts") continue;
+            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils") continue;
+            if (test.Name == "CuisineSoils" && !Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine")) continue;
             Fixture fixture = null;
             IEnumerator steps = null;
             Exception failure = null;
@@ -857,6 +859,51 @@ public static class NativePlantingProbe
             yield break;
         }
 
+        internal IEnumerator CuisineSoils()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var compat = plugin.GetType().Assembly.GetType("Groundwork.ValheimCuisineCompat", true);
+            var vc = Chainloader.PluginInfos["XutzBR.ValheimCuisine"].Instance;
+            var system = vc.GetType().Assembly.GetType("ValheimCuisine.CultivatorSoils", true);
+            var file = System.IO.Path.Combine(Paths.ConfigPath, "Groundwork", "groundwork.valheimcuisine.yml");
+            Check(System.IO.File.Exists(file), "Host did not create Cuisine YAML");
+            Check((bool)compat.GetProperty("PlantingAvailable", Static).GetValue(null) &&
+                  (float)compat.GetProperty("MarkerSearchRadius", Static).GetValue(null) > 0f, "Cuisine placement or marker contract unavailable");
+            var accepts = compat.GetMethod("Accepts", Static);
+            Check(!(bool)accepts.Invoke(null, new object[] { point, "VC_Sapling_Toadstool" }) &&
+                   (bool)accepts.Invoke(null, new object[] { point, "sapling_carrot" }), "Cuisine ordinary soil restrictions lost");
+            string original = System.IO.File.ReadAllText(file);
+            var soils = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces;
+            var target = soils.m_pieces.Single(p => p.name == "VC_Soil_Fertilized").GetComponent<Piece>();
+            var def = system.GetMethod("GetByPrefabName", Static).Invoke(null, new object[] { target.name });
+            var costSetting = (BepInEx.Configuration.ConfigEntry<string>)AccessTools.Field(def.GetType(), "Cost").GetValue(def);
+            var enabled = (BepInEx.Configuration.ConfigEntry<bool>)AccessTools.Field(def.GetType(), "Enabled").GetValue(def);
+            string originalCost = costSetting.Value;
+            bool originalEnabled = enabled.Value;
+            bool Bill(string name, int amount) => target.m_resources.Length == 1 &&
+                target.m_resources[0].m_resItem.name == name && target.m_resources[0].m_amount == amount;
+            string desc = target.m_description;
+            void Write(string text) { System.IO.File.WriteAllText(file, text); compat.GetMethod("ReloadFile", Static).Invoke(null, null); }
+            try
+            {
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost:\n      or:\n        Resin: 3\n        Coal: 2\n");
+                Check(Bill("Resin", 3) && target.m_description == desc && target.m_enabled, "Cuisine override or description mismatch");
+                costSetting.Value = "Wood:6";
+                Check(Bill("Resin", 3), "Cuisine live refresh lost override");
+                enabled.Value = false;
+                Check(!target.m_enabled, "Override enabled disabled Cuisine soil");
+                enabled.Value = true;
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: {Resin: 2, MissingFixtureItem: 1}\n");
+                Check(Bill("Wood", 6), "Missing material produced a partial bill");
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: {Coal: 7}\n");
+                Check(Bill("Coal", 7), "Flat soil cost did not apply");
+                Write("{}");
+                Check(Bill("Wood", 6), "Removing override did not restore live Cuisine cost");
+            }
+            finally { costSetting.Value = originalCost; enabled.Value = originalEnabled; Write(original); }
+            yield break;
+        }
+
         internal IEnumerator SoilFootprint()
         {
             var setting = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config[
@@ -931,6 +978,21 @@ public static class NativePlantingProbe
                 for (int z = -2; z <= 2; z++)
                 for (int x = -2; x <= 2; x++)
                     CheckCell(x, z, Math.Abs(x) <= 1 && Math.Abs(z) <= 1 ? Dark : Tilled);
+
+                var marker = ZNetScene.instance.GetPrefab("VC_SoilMarker");
+                if (marker)
+                {
+                    TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
+                    var placed = Spawn(marker, At(2, 0));
+                    State(placed).Set("VC_SoilRadius", scale * 1.4f);
+                    State(placed).Set("VC_SoilIdx", 1);
+                    Grow(0, 0);
+                    Finish();
+                    CheckCell(1, 0, Tilled);
+                    CheckCell(-1, 0, Dark);
+                    ZNetScene.instance.Destroy(placed);
+                    Finish();
+                }
 
                 TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
                 TerrainPaint(At(0, -1), TerrainModifier.PaintType.Paved, 0.25f);

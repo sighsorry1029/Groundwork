@@ -73,6 +73,7 @@ internal static class MassPlantingSystem
         NoBuildZone,
         PrivateZone,
         NeedCultivated,
+        WrongSoil,
         NeedDirt,
         WrongBiome,
         NoGround,
@@ -1200,7 +1201,7 @@ internal static class MassPlantingSystem
     private static bool TryGetPlant(Piece? piece, out Plant? plant)
     {
         plant = piece != null ? piece.GetComponentInChildren<Plant>(includeInactive: true) : null;
-        return plant != null || piece != null && CultivationSystem.TryGetPlanting(piece, out _);
+        return plant != null ? ValheimCuisineCompat.PlantingAvailable : piece != null && CultivationSystem.TryGetPlanting(piece, out _);
     }
 
     private static int GetCurrentPlantCount(Player player)
@@ -2031,8 +2032,11 @@ internal static class MassPlantingSystem
             return PlacementFailure.Invalid;
         }
 
+        if (plant && ValheimCuisineCompat.Installed && !ValheimCuisineCompat.Accepts(position, piece.gameObject.name))
+            return PlacementFailure.WrongSoil;
+
         bool biomeAllowed = plant != null
-            ? GrowthOverrideSystem.IsPlantBiomeAllowed(plant, piece.m_onlyInBiome, heightmap, position)
+            ? GrowthOverrideSystem.IsPlantBiomeAllowed(plant, piece, heightmap, position)
             : CultivationSystem.IsPlacementBiomeAllowed(piece, heightmap, position);
         if (!biomeAllowed)
         {
@@ -2324,6 +2328,7 @@ internal static class MassPlantingSystem
             PlacementFailure.NoBuildZone => "$msg_nobuildzone",
             PlacementFailure.PrivateZone => "$msg_privatezone",
             PlacementFailure.NeedCultivated => "$msg_needcultivated",
+            PlacementFailure.WrongSoil => "$groundwork_wrong_soil",
             PlacementFailure.NeedDirt => "$msg_needdirt",
             PlacementFailure.WrongBiome => "$msg_wrongbiome",
             PlacementFailure.MoreSpace => "$msg_needspace",

@@ -473,6 +473,8 @@
     <Compile Include="GrowthOverrideSystem.cs" />
     <Compile Include="FertilizerSystem.cs" />
     <Compile Include="SoilDepletion.cs" />
+    <Compile Include="ValheimCuisineCompat.cs" />
+    <Compile Include="ValheimCuisineCosts.cs" />
     <Compile Include="FertilizerOwnership.cs" />
     <Compile Include="CultivationSystem.cs" />
     <Compile Include="ForageSeedRefund.cs" />
@@ -516,6 +518,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\Defaults\Groundwork.yml">
       <LogicalName>Groundwork.Resources.Defaults.Groundwork.yml</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\Defaults\groundwork.valheimcuisine.yml">
+      <LogicalName>Groundwork.Resources.Defaults.groundwork.valheimcuisine.yml</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\Seeds\*.mesh;Resources\Seeds\*.png">
       <LogicalName>Groundwork.Seeds.%(Filename)%(Extension)</LogicalName>
