@@ -446,6 +446,11 @@ internal static class FarmingSkillSystem
 
     internal static bool ShouldRunVanillaShouldRespawn(Pickable pickable, ref bool result)
     {
+        if (SoilDepletion.NeedsCultivation(pickable))
+        {
+            result = false;
+            return false;
+        }
         UpdateForagingDynamicProgress(pickable);
         if (!TryGetPickableRespawnTiming(pickable, out PickableRespawnTiming timing) ||
             !timing.Modified ||

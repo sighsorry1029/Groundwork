@@ -124,9 +124,12 @@ public class GroundworkPlugin : BaseUnityPlugin
         CultivationSystem.RefreshPlantingAvailability();
     }
 
+    private void LateUpdate() => SoilDepletion.Flush();
+
     public void OnDestroy()
     {
         RunShutdownStep("Harmony patches", _harmony.UnpatchSelf);
+        RunShutdownStep(nameof(SoilDepletion), SoilDepletion.Clear);
         RunShutdownStep(nameof(PlayerPlacePieceGroundworkPatch), PlayerPlacePieceGroundworkPatch.ClearContext);
         RunShutdownStep(nameof(FarmingSkillTooltipPosition), FarmingSkillTooltipPosition.Clear);
         RunShutdownStep(nameof(GrowthOverrideSystem), GrowthOverrideSystem.Shutdown);
@@ -424,6 +427,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<float> PlantGrowSpeedFactor = null!;
         internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<Toggle> EnableCultivationYaml = null!;
+        internal ConfigEntry<Toggle> DepleteSoilOnMaturity = null!;
         internal ConfigEntry<Toggle> ReturnForageSeed = null!;
         internal ConfigEntry<Toggle> EnableFertilizer = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
@@ -456,6 +460,8 @@ public class GroundworkPlugin : BaseUnityPlugin
                 "Drop the original seed or spore when a Groundwork-planted forage is uprooted or destroyed. Requires a recorded seed payment. Applies at removal time.", synchronizedSetting: true);
             EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.Off,
                 "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
+            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", Toggle.Off,
+                "Turn the cultivated soil under a ripened crop or planted forage into dark grass. Cultivate it again to replant crops or let planted forage ripen again. Applies only to plants that require cultivated soil.", synchronizedSetting: true);
             SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
                 new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
                     new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);

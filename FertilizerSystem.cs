@@ -92,6 +92,7 @@ internal static class FertilizerSystem
         }
         var forage = (Pickable)target;
         if (!FarmingSkillSystem.IsForagingTarget(forage) || !forage.GetPicked() || forage.GetEnabled != 1 ||
+            SoilDepletion.NeedsCultivation(forage) ||
             !forage.IsInvoking("UpdateRespawn") ||
             !zdo.GetBool(ZDOVars.s_picked, forage.m_defaultPicked) || !zdo.GetBool(ZDOVars.s_enabled, true) ||
             // A custom spawn gate may mutate the cycle even when it rejects it

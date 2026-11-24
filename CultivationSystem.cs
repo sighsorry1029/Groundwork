@@ -243,6 +243,12 @@ internal static class CultivationSystem
         return view != null && view.IsValid() && view.GetZDO().GetBool(PlantedKey);
     }
 
+    internal static bool RequiresSoilForRegrowth(Pickable pickable) =>
+        IsPlantedPickable(pickable) && RequiresSoilForSpecies(PrefabName(pickable));
+
+    internal static bool RequiresSoilForSpecies(string prefab) => GrowthOverrideSystem.UsesCultivationYaml &&
+        Rules.TryGetValue(prefab, out var rule) && rule.Plantable && rule.CultivatedGroundOnly;
+
     internal static bool HasPlacementBiomeOverride(Piece piece)
     {
         return GetPlantingRule(piece)?.Biomes != null;

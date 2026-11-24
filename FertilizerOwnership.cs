@@ -29,20 +29,28 @@ internal static class FertilizerOwnership
     internal static void Connect(ZNetPeer peer)
     {
         if (Connections.Add(peer))
+        {
             peer.m_rpc.Register<ZPackage>(Exchange, (_, pkg) => Receive(peer, pkg));
+            SoilDepletion.Connect(peer);
+        }
     }
 
     internal static void Disconnect(ZNetPeer peer)
     {
         Connections.Remove(peer);
         peer.m_rpc.Unregister(Exchange);
+        SoilDepletion.Disconnect(peer);
         if (peer.m_server) Cancel();
     }
 
     internal static void Shutdown()
     {
         Cancel();
-        foreach (var peer in Connections) peer.m_rpc.Unregister(Exchange);
+        foreach (var peer in Connections)
+        {
+            peer.m_rpc.Unregister(Exchange);
+            SoilDepletion.Disconnect(peer);
+        }
         Connections.Clear();
     }
 

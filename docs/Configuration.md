@@ -62,6 +62,8 @@ The Farming entry in the Skills tab shows which Groundwork bonuses are enabled. 
 
 ## Growth and respawn
 
+`Deplete Soil On Maturity` is a server-synced option, off by default. When a crop that needs cultivated ground matures, the soil directly under it turns to dark grass. Groundwork-planted forage with `cultivatedGroundOnly: true` also uses up its soil each time it ripens. You can harvest the ripe forage normally. Cultivate its soil again before the next crop can ripen or accept fertilizer. Its regrowth timer keeps counting while the ground is bare. Wild forage and recipes that allow uncultivated ground are unaffected. If two plants share a soil cell, a growing crop can keep that cell cultivated until it matures.
+
 Look up prefab names and live values in the generated `plants.reference.yml` and `pickables.reference.yml`. Copy the entries you want to change into the matching override file. Each file starts with a list of entries. With PlantEverything installed, its live times supply the base for Groundwork bonuses unless you override them here.
 
 In `plants.yml`, growth times are in **seconds**. This sets a growth window for beech and changes the allowed biomes for Jotun puffs.

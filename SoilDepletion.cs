@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Groundwork;
+
+internal static class SoilDepletion
+{
+    private const string Notice = "Groundwork.SoilMatured.1";
+    private static readonly Dictionary<ZDOID, (long Owner, float Deadline)> Removals = new();
+    private sealed class LastCycle { public long Cycle; }
+    private static ConditionalWeakTable<Pickable, LastCycle> ForageCycles = new();
+    private static readonly List<Vector3> Positions = new();
+    private static readonly Dictionary<Heightmap, HashSet<Vector2i>> Pending = new();
+    private static readonly List<Heightmap> Maps = new();
+    private static readonly HashSet<Vector2s> Sectors = new();
+    private static readonly List<ZDO> Objects = new();
+    private static readonly List<ZDOID> Expired = new();
+    private static float nextExpiryCheck, nextWarning;
+
+    private static void Warn(Exception error)
+    {
+        if (Time.realtimeSinceStartup < nextWarning) return;
+        nextWarning = Time.realtimeSinceStartup + 60f;
+        GroundworkPlugin.ModLogger.LogWarning($"Could not deplete cultivated soil. {error.GetBaseException().Message}");
+    }
+
+    private static class TerrainData
+    {
+        internal static readonly AccessTools.FieldRef<TerrainComp, bool[]> Modified =
+            AccessTools.FieldRefAccess<TerrainComp, bool[]>("m_modifiedPaint");
+        internal static readonly AccessTools.FieldRef<TerrainComp, Color[]> Mask =
+            AccessTools.FieldRefAccess<TerrainComp, Color[]>("m_paintMask");
+        internal static readonly AccessTools.FieldRef<TerrainComp, int> Operations =
+            AccessTools.FieldRefAccess<TerrainComp, int>("m_operations");
+        internal static readonly AccessTools.FieldRef<TerrainComp, Vector3> LastPoint =
+            AccessTools.FieldRefAccess<TerrainComp, Vector3>("m_lastOpPoint");
+        internal static readonly AccessTools.FieldRef<TerrainComp, float> LastRadius =
+            AccessTools.FieldRefAccess<TerrainComp, float>("m_lastOpRadius");
+        internal static readonly Action<TerrainComp> CheckLoad = AccessTools.MethodDelegate<Action<TerrainComp>>(
+            AccessTools.DeclaredMethod(typeof(TerrainComp), "CheckLoad", Type.EmptyTypes));
+        internal static readonly Action<TerrainComp, bool> Save = AccessTools.MethodDelegate<Action<TerrainComp, bool>>(
+            AccessTools.DeclaredMethod(typeof(TerrainComp), "Save", [typeof(bool)]));
+    }
+
+    private static bool Enabled => GroundworkPlugin.Settings.Farming.DepleteSoilOnMaturity?.Value == GroundworkPlugin.Toggle.On;
+
+    internal static bool NeedsCultivation(Pickable forage)
+    {
+        if (!Enabled || !forage.GetPicked() || !CultivationSystem.RequiresSoilForRegrowth(forage)) return false;
+        var position = forage.transform.position;
+        var map = Heightmap.FindHeightmap(position);
+        return !map || !map.IsCultivated(position);
+    }
+
+    [HarmonyPatch(typeof(Plant), nameof(Plant.Grow))]
+    private static class PlantMatured
+    {
+        private static void Prefix(Plant __instance, out ZDO? __state)
+        {
+            __state = null;
+            if (!Enabled || !__instance.m_needCultivatedGround) return;
+            var view = GameAccess.PlantView(__instance);
+            if (view && view.IsValid() && view.IsOwner()) __state = view.GetZDO();
+        }
+
+        private static void Postfix(GameObject __result, ZDO? __state, bool __runOriginal)
+        {
+            // The source ZDO is queued for removal, but still exists until SendDestroyed.
+            if (__runOriginal && __result && __state != null) Report(__state, 0);
+        }
+    }
+
+    [HarmonyPatch(typeof(Pickable), "UpdateRespawn")]
+    private static class ForageRipened
+    {
+        private static void Prefix(Pickable __instance, out ZDO? __state)
+        {
+            __state = null;
+            if (!Enabled || !__instance.GetPicked() || __instance.GetEnabled != 1) return;
+            var view = GameAccess.PickableView(__instance);
+            if (view && view.IsValid() && view.IsOwner() && CultivationSystem.RequiresSoilForRegrowth(__instance))
+                __state = view.GetZDO();
+        }
+
+        private static void Postfix(Pickable __instance, ZDO? __state, bool __runOriginal)
+        {
+            if (!__runOriginal || __state == null || !__state.IsOwner() || __instance.GetPicked()) return;
+            long cycle = __state.GetLong(ZDOVars.s_pickedTime);
+            if (cycle > 0) Report(__state, cycle);
+        }
+    }
+
+    internal static void Connect(ZNetPeer peer) =>
+        peer.m_rpc.Register<ZPackage>(Notice, (_, packet) =>
+        {
+            try { Receive(peer, packet); }
+            catch (Exception error) { Warn(error); }
+        });
+
+    internal static void Disconnect(ZNetPeer peer) => peer.m_rpc.Unregister(Notice);
+
+    private static void Report(ZDO source, long cycle)
+    {
+        // Paint is optional. A missing heightmap or third-party terrain component must
+        // never interrupt the original growth, drops, or fertilizer payment.
+        try
+        {
+            var position = source.GetPosition();
+            var primary = Heightmap.FindHeightmap(position);
+            if (!primary || !primary.IsCultivated(position)) return;
+            Maps.Clear();
+            Heightmap.FindHeightmap(position, primary.m_scale * 0.5f, Maps);
+            foreach (var map in Maps)
+            {
+                map.WorldToVertexMask(position, out int x, out int y);
+                if (x < 0 || y < 0 || x > map.m_width || y > map.m_width) continue;
+                var compiler = map.GetAndCreateTerrainCompiler();
+                var view = compiler.GetComponent<ZNetView>();
+                if (!view || !view.IsValid() || !view.HasOwner()) continue;
+                if (view.IsOwner())
+                {
+                    Accept(source, cycle);
+                    continue;
+                }
+                var net = ZNet.instance;
+                var terrain = view.GetZDO();
+                var peer = net.IsServer() ? net.GetPeer(terrain.GetOwner()) : net.GetServerPeer();
+                if (peer == null || !peer.IsReady()) continue;
+                var packet = new ZPackage();
+                packet.Write(source.m_uid);
+                packet.Write(terrain.m_uid);
+                packet.Write(source.GetOwner());
+                packet.Write(source.OwnerRevision);
+                packet.Write(cycle);
+                packet.Write(net.GetTimeSeconds() + 8d);
+                peer.m_rpc.Invoke(Notice, packet);
+            }
+        }
+        catch (Exception error) { Warn(error); }
+        finally { Maps.Clear(); }
+    }
+
+    private static void Receive(ZNetPeer peer, ZPackage packet)
+    {
+        if (!Enabled || !peer.IsReady() || packet.Size() != 50 || !ZNet.instance || !ZNetScene.instance ||
+            !ZoneSystem.instance || ZDOMan.instance == null) return;
+        var net = ZNet.instance;
+        if (!net.IsServer() && peer != net.GetServerPeer()) return;
+        var source = ZDOMan.instance.GetZDO(packet.ReadZDOID());
+        var terrain = ZDOMan.instance.GetZDO(packet.ReadZDOID());
+        long author = packet.ReadLong();
+        ushort revision = packet.ReadUShort();
+        long cycle = packet.ReadLong();
+        double ttl = packet.ReadDouble() - net.GetTimeSeconds();
+        if (!(ttl > 0d && ttl <= 10d) || source == null || terrain == null || !terrain.HasOwner() ||
+            (net.IsServer() && author != peer.m_uid) || source.GetOwner() != author || source.OwnerRevision != revision) return;
+        var prefab = ZNetScene.instance.GetPrefab(source.GetPrefab());
+        if (!prefab) return;
+        if (cycle == 0)
+        {
+            if (!prefab.TryGetComponent<Plant>(out var plant) || !plant.m_needCultivatedGround) return;
+        }
+        else if (cycle < 0 || !source.GetBool(CultivationSystem.PlantedKey) ||
+                 source.GetLong(ZDOVars.s_pickedTime) != cycle || !CultivationSystem.RequiresSoilForSpecies(prefab.name)) return;
+
+        var terrainPrefab = ZNetScene.instance.GetPrefab(terrain.GetPrefab());
+        if (!terrainPrefab || !terrainPrefab.TryGetComponent<TerrainComp>(out _)) return;
+        var zoneMap = ZoneSystem.instance.m_zonePrefab.GetComponentInChildren<Heightmap>();
+        var delta = terrain.GetPosition() - source.GetPosition();
+        float limit = (zoneMap.m_width + 1) * zoneMap.m_scale * 0.5f;
+        if (Mathf.Abs(delta.x) > limit || Mathf.Abs(delta.z) > limit) return;
+        if (terrain.IsOwner()) Accept(source, cycle);
+        else if (net.IsServer() && terrain.GetOwner() != author)
+        {
+            var recipient = net.GetPeer(terrain.GetOwner());
+            if (recipient != null && recipient.IsReady()) recipient.m_rpc.Invoke(Notice, packet);
+        }
+    }
+
+    private static void Accept(ZDO source, long cycle)
+    {
+        if (cycle == 0)
+        {
+            // The notice precedes vanilla's removal message on the same reliable connection.
+            // Only the actual removal of this same owner's crop can spend its soil.
+            Removals[source.m_uid] = (source.GetOwner(), Time.realtimeSinceStartup + 10f);
+            return;
+        }
+        var instance = ZNetScene.instance.FindInstance(source.m_uid);
+        if (!instance || !instance.TryGetComponent<Pickable>(out var forage) || forage.GetPicked() || forage.GetEnabled != 1) return;
+        var receipt = ForageCycles.GetValue(forage, static _ => new LastCycle());
+        if (receipt.Cycle == cycle) return;
+        receipt.Cycle = cycle;
+        Positions.Add(source.GetPosition());
+    }
+
+    [HarmonyPatch(typeof(ZDOMan), "HandleDestroyedZDO")]
+    private static class CropRemoved
+    {
+        private static void Prefix(ZDOMan __instance, ZDOID uid, out Vector3? __state)
+        {
+            __state = null;
+            if (!Removals.TryGetValue(uid, out var notice)) return;
+            Removals.Remove(uid);
+            var crop = __instance.GetZDO(uid);
+            if (Enabled && crop != null && crop.GetOwner() == notice.Owner && Time.realtimeSinceStartup <= notice.Deadline)
+                __state = crop.GetPosition();
+        }
+
+        private static void Postfix(ZDOMan __instance, ZDOID uid, Vector3? __state)
+        {
+            if (__state.HasValue && __instance.GetZDO(uid) == null) Positions.Add(__state.Value);
+        }
+    }
+
+    private static void Queue(Vector3 position)
+    {
+        var primary = Heightmap.FindHeightmap(position);
+        if (!primary) return;
+        Maps.Clear();
+        Heightmap.FindHeightmap(position, primary.m_scale * 0.5f, Maps);
+        foreach (var map in Maps)
+        {
+            map.WorldToVertexMask(position, out int x, out int y);
+            if (x < 0 || y < 0 || x > map.m_width || y > map.m_width) continue;
+            var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+            if (!compiler || !compiler.IsOwner()) continue;
+            if (!Pending.TryGetValue(map, out var cells)) Pending.Add(map, cells = new());
+            cells.Add(new Vector2i(x, y));
+        }
+        Maps.Clear();
+    }
+
+    internal static void Flush()
+    {
+        if (Removals.Count != 0 && Time.realtimeSinceStartup >= nextExpiryCheck)
+        {
+            nextExpiryCheck = Time.realtimeSinceStartup + 10f;
+            foreach (var pair in Removals)
+                if (pair.Value.Deadline < Time.realtimeSinceStartup) Expired.Add(pair.Key);
+            foreach (var id in Expired) Removals.Remove(id);
+            Expired.Clear();
+        }
+        if (Positions.Count == 0) return;
+        try
+        {
+            if (!Enabled || ZDOMan.instance == null || !ZNetScene.instance) return;
+            foreach (var position in Positions) Queue(position);
+            foreach (var pair in Pending)
+            {
+                var map = pair.Key;
+                if (!map) continue;
+                var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+                if (!compiler || !compiler.IsOwner()) continue;
+                ExcludeGrowingPlants(map, pair.Value);
+                if (pair.Value.Count != 0) Paint(compiler, map, pair.Value);
+            }
+        }
+        catch (Exception error) { Warn(error); }
+        finally { Positions.Clear(); Maps.Clear(); Pending.Clear(); Sectors.Clear(); Objects.Clear(); }
+    }
+
+    private static void ExcludeGrowingPlants(Heightmap map, HashSet<Vector2i> cells)
+    {
+        // Query only the sectors that contain these texels, once per batch. A border
+        // texel can be shared by plants rooted on opposite sides of a zone boundary.
+        Sectors.Clear();
+        foreach (var cell in cells)
+        {
+            var corner = map.VertexMaskToWorld(cell.x, cell.y);
+            Sectors.Add(ZoneSystem.GetZone(corner));
+            Sectors.Add(ZoneSystem.GetZone(corner + Vector3.right * map.m_scale));
+            Sectors.Add(ZoneSystem.GetZone(corner + Vector3.forward * map.m_scale));
+            Sectors.Add(ZoneSystem.GetZone(corner + new Vector3(map.m_scale, 0f, map.m_scale)));
+        }
+        Objects.Clear();
+        foreach (var sector in Sectors) ZDOMan.instance.FindSectorObjects(sector, default, Objects);
+        foreach (var state in Objects)
+        {
+            map.WorldToVertexMask(state.GetPosition(), out int x, out int y);
+            var cell = new Vector2i(x, y);
+            if (!cells.Contains(cell)) continue;
+            var prefab = ZNetScene.instance.GetPrefab(state.GetPrefab());
+            if (prefab && prefab.TryGetComponent<Plant>(out var plant) && plant.m_needCultivatedGround)
+                cells.Remove(cell);
+        }
+    }
+
+    private static void Paint(TerrainComp compiler, Heightmap map, HashSet<Vector2i> cells)
+    {
+        TerrainData.CheckLoad(compiler);
+        var modified = TerrainData.Modified(compiler);
+        var colors = TerrainData.Mask(compiler);
+        int pitch = map.m_width + 1;
+        if (modified == null || colors == null || modified.Length != pitch * pitch || colors.Length != modified.Length) return;
+        var bounds = new Bounds();
+        int changed = 0;
+        foreach (var cell in cells)
+        {
+            int index = cell.y * pitch + cell.x;
+            Color previous = modified[index] ? colors[index] : map.GetPaintMask(cell.x, cell.y);
+            if (previous.g <= 0.5f) continue;
+            // grass_dark is (0.6, 0.5, 0). Use byte 127 so an 8-bit texture stays
+            // below IsCultivated's threshold. Alpha belongs to the existing terrain.
+            colors[index] = new Color(0.6f, 127f / 255f, 0f, previous.a);
+            modified[index] = true;
+            var center = map.VertexMaskToWorld(cell.x, cell.y) + new Vector3(0.5f, 0f, 0.5f) * map.m_scale;
+            if (changed++ == 0) bounds.center = center;
+            else bounds.Encapsulate(center);
+        }
+        if (changed == 0) return;
+        TerrainData.Operations(compiler)++;
+        TerrainData.LastPoint(compiler) = bounds.center;
+        TerrainData.LastRadius(compiler) = bounds.extents.magnitude + map.m_scale;
+        TerrainData.Save(compiler, false);
+        map.Poke(1, paintOnly: true);
+        if (ClutterSystem.instance) ClutterSystem.instance.ResetGrass(bounds.center, TerrainData.LastRadius(compiler));
+    }
+
+    internal static void Clear()
+    {
+        Removals.Clear();
+        Positions.Clear();
+        ForageCycles = new();
+        Pending.Clear();
+        Maps.Clear();
+        Objects.Clear();
+        Sectors.Clear();
+        Expired.Clear();
+        nextExpiryCheck = nextWarning = 0f;
+    }
+
+    [HarmonyPatch(typeof(ZNetScene), nameof(ZNetScene.Shutdown))]
+    private static class WorldShutdown
+    {
+        private static void Prefix() { Flush(); Clear(); }
+    }
+}

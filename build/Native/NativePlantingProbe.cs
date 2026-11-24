@@ -82,6 +82,7 @@ public static class NativePlantingProbe
             ("CancelBeforeSecondUnitRetainsFirstOnly", PartialCancellation),
             ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
             ("FertilizerHotbar", f => f.FertilizerHotbar()),
+            ("SoilAtMaturity", f => f.SoilAtMaturity()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
@@ -531,6 +532,80 @@ public static class NativePlantingProbe
                 if (externalSeed != null) externalSeed.Value = previousProvider;
                 spawned.AddRange(Drops().Select(drop => drop.gameObject));
             }
+        }
+
+        internal IEnumerator SoilAtMaturity()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var setting = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Deplete Soil On Maturity")];
+            var previous = setting.BoxedValue;
+            var position = point + Vector3.right * 200f;
+            var map = Heightmap.FindHeightmap(position);
+            if (!map)
+            {
+                var center = ZoneSystem.GetZonePos(ZoneSystem.GetZone(position));
+                map = Spawn(ZoneSystem.instance.m_zonePrefab, center).GetComponentInChildren<Heightmap>();
+            }
+            map.Poke();
+            bool hasCompiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+            var compiler = map.GetAndCreateTerrainCompiler();
+            if (!hasCompiler) spawned.Add(compiler.gameObject);
+            var cultivate = new TerrainOp.Settings { m_paintCleared = true, m_paintType = TerrainModifier.PaintType.Cultivate, m_paintStrength = 1f, m_paintRadius = 2f, m_halfOffset = false };
+            var carrot = ZNetScene.instance.GetPrefab("sapling_carrot");
+            void Till()
+            {
+                AccessTools.DeclaredMethod(typeof(TerrainComp), "DoOperation").Invoke(compiler, new object[] { position, Vector3.zero, cultivate });
+                map.Poke(0, true);
+                Check(map.IsCultivated(position), "Vanilla cultivation did not prepare the soil");
+            }
+            void FinishFrame()
+            {
+                AccessTools.DeclaredMethod(typeof(ZDOMan), "SendDestroyed").Invoke(ZDOMan.instance, null);
+                mass.Assembly.GetType("Groundwork.SoilDepletion", true).GetMethod("Flush", Static).Invoke(null, null);
+                map.Poke(0, true);
+            }
+            try
+            {
+                Till();
+                setting.BoxedValue = Enum.Parse(setting.SettingType, "Off");
+                Spawn(carrot, position).GetComponent<Plant>().Grow();
+                FinishFrame();
+                Check(map.IsCultivated(position), "Disabled soil depletion changed terrain");
+                setting.BoxedValue = Enum.Parse(setting.SettingType, "On");
+                var first = Spawn(carrot, position).GetComponent<Plant>();
+                var second = Spawn(carrot, position + Vector3.right * 0.1f).GetComponent<Plant>();
+                first.Grow();
+                FinishFrame();
+                Check(map.IsCultivated(position), "Growing crop lost its shared soil");
+                second.Grow();
+                FinishFrame();
+                Check(!map.IsCultivated(position) && map.IsCultivated(position + Vector3.forward * map.m_scale),
+                    "Maturity must consume exactly the sampled soil cell");
+
+                var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), position).GetComponent<Pickable>();
+                bush.m_respawnTimeMinutes = 0.01f;
+                void EmptyBush()
+                {
+                    bush.SetPicked(true);
+                    long ticks = ZNet.instance.GetTime().AddSeconds(-10).Ticks;
+                    State(bush).Set(ZDOVars.s_pickedTime, ticks);
+                    AccessTools.Field(typeof(Pickable), "m_pickedTime").SetValue(bush, ticks);
+                }
+                void UpdateBush() => AccessTools.DeclaredMethod(typeof(Pickable), "UpdateRespawn").Invoke(bush, null);
+                EmptyBush();
+                UpdateBush();
+                Check(!bush.GetPicked(), "Wild forage was blocked by soil depletion");
+                State(bush).Set("Groundwork.Cultivation.Planted", true);
+                EmptyBush();
+                UpdateBush();
+                Check(bush.GetPicked(), "Planted forage ripened on depleted soil");
+                Till();
+                UpdateBush();
+                FinishFrame();
+                Check(!bush.GetPicked() && !map.IsCultivated(position), "Re-tilled forage did not ripen and consume soil");
+            }
+            finally { setting.BoxedValue = previous; }
+            yield break;
         }
 
         internal IEnumerator FertilizerHotbar()

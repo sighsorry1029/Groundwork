@@ -35,6 +35,11 @@ internal static class PickableRespawnHoverSystem
         }
 
         EnsurePickableName(pickable, ref hoverText);
+        if (SoilDepletion.NeedsCultivation(pickable))
+        {
+            AppendLine(ref hoverText, GroundworkLocalization.Text("groundwork_forage_needs_soil", "Cultivate the soil to let this plant ripen again."));
+            return;
+        }
         bool includeMultipliers = hoverMode == GroundworkPlugin.HoverHintMode.Detailed;
         float farmingMultiplier = includeMultipliers
             ? FarmingSkillSystem.GetForagingRespawnSpeedMultiplier(pickable)
