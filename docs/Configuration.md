@@ -4,41 +4,29 @@ Groundwork keeps its BepInEx settings in `BepInEx/config/sighsorry.Groundwork.cf
 
 ## Cultivator recipes
 
-The server-synced `Enable Cultivation YAML` setting under `4 - Plants and Foraging` defaults to `On`. Switch it off to stop new forage planting and seed drops from `cultivation.v2.yml`. Existing plantings still regrow and can be harvested, and seeds already collected stay in inventories. Switch it back on to apply the current file. Ordinary crops and saplings keep their usual planting rules.
+The server-synced `Enable Cultivation YAML` setting under `4 - Plants and Foraging` defaults to `On`. Switch it off to stop new forage planting and seed drops from `cultivation.yml`. Existing plantings still regrow and can be harvested, and seeds already collected stay in inventories. Switch it back on to apply the current file. Ordinary crops and saplings keep their usual planting rules.
 
-On the first enabled start, Groundwork generates `cultivation.v2.yml` if it is missing. The old `cultivation.yml` stays on disk and is ignored, including an old file containing only `[]`. Edit the v2 file on the server. This recipe charges one mushroom spore and 15 resin to plant on cultivated ground in any of the three listed biomes.
+Groundwork reads `cultivation.yml` on the host and generates a default file if it is missing. Files from release 1.1.21 can stay in place. Planting costs one matching seed or spore even if the file lists other `resources`. To carry over development-build edits from `cultivation.v2.yml`, copy the desired entries into `cultivation.yml`. Install the same Groundwork build on the server and all clients so they agree on recipe costs.
 
 ```yaml
+- prefab: RaspberryBush
+  spacing: 2
 - prefab: Pickable_Mushroom
-  plantable: true
-  resources:
-    - GW_SporeMushroom, 1
-    - Resin, 15
-  cultivatedGroundOnly: true
-  spacing: 1
   biomes: [Meadows, BlackForest, Plains]
 ```
 
-Edit the existing entry for a prefab if one is present. `spacing` is the base distance in meters between plant centers and defaults to 1. Recipes require cultivated ground by default. Omit `biomes` to leave the recipe without a biome restriction.
+Each listed species has planting and Groundwork seed drops enabled by default. Set `plantable: false` to turn both off for that species. Omitted species stay disabled. `spacing` defaults to 1 metre between plant centres, `cultivatedGroundOnly` defaults to true, and omitting `biomes` allows any biome. The generated Lingonberry entry uses `cultivatedGroundOnly: false` and `biomes: [DeepNorth]`.
 
 ### Seed drops
 
-To give the mushroom above its spore drop, add this line at the same indentation as `resources`. The first probability applies to wild plants and the second to plants placed with Groundwork.
-
-```yaml
-  seedDropChance: 0.01, 0.0025
-```
-
-Groundwork selects the seed or spore by plant prefab. Changing or reordering planting ingredients leaves the drop unchanged. Omit `seedDropChance` to keep a planting recipe without a Groundwork seed roll. The standalone template enables the ten default species. Blue mushroom is available by uncommenting this optional recipe. Other forage prefabs can have planting recipes without `seedDropChance`. Royal jelly is excluded from seed drops.
+`seedDropChance` defaults to `0.01, 0.0025` per successful harvest (1% wild, 0.25% Groundwork-planted), before the Farming multiplier. This example enables the optional blue mushroom with a 2% wild chance and the usual planted chance.
 
 ```yaml
 - prefab: Pickable_Mushroom_blue
-  plantable: true
-  seedDropChance: 0.01, 0.0025
-  resources: ["GW_SporeBlueMushroom, 1", "MushroomBlue, 5"]
-  cultivatedGroundOnly: true
-  spacing: 1
+  seedDropChance: 0.02, 0.0025
 ```
+
+The ten active default species and the optional blue mushroom have the following seed mappings. Entries without a mapping, including royal jelly, are skipped individually.
 
 | Harvest | Seed or spore prefab |
 | --- | --- |
@@ -56,11 +44,9 @@ Groundwork selects the seed or spore by plant prefab. Changing or reordering pla
 
 Each successful harvest rolls once for one world item, including scythe and area harvests. Set either chance to 0 to disable that source. The synced `Seed Chance Multiplier At Farming 100` scales both probabilities linearly with the harvester's Farming level. With its default multiplier of 2, the chances rise from 1% wild and 0.25% planted at level 0 to 2% and 0.5% at level 100. The final chance caps at 100%.
 
-**With Plantations**, its enabled vanilla seed drop takes priority per species. On first generation, the recipe uses the corresponding Plantations seed when that setting is on. To switch a species to Groundwork later, turn off its Plantations `Vanilla Seed Drop Enabled` setting and update its explicit YAML ingredient to match. Seed settings can change live, while existing recipe files stay as written. Plantations adults keep their own seed drops.
+**With Plantations**, its enabled vanilla seed drop takes priority per species. Groundwork uses one of that same Plantations seed as the planting cost. Changing the species' seed setting updates the recipe automatically. Plantations adults keep their own drops. A species whose seed provider cannot be verified or whose seed item is missing receives no Groundwork recipe.
 
-If Groundwork cannot identify a compatible seed provider when generating the file, the affected recipe starts with `plantable: false`. Choose a seed available on your server before enabling it.
-
-New plantings start empty and must regrow before the first harvest. Uprooting returns no materials. Set `plantable: false` to hide one recipe or use `[]` as the entire file to disable all recipes. Existing plantings keep their harvested visuals.
+New plantings start empty and must regrow before the first harvest. Uprooting returns no materials. Existing plantings keep their harvested visuals and can still regrow after their recipe is disabled.
 
 **With PlantEverything**, Groundwork skips this file, including generation. PlantEverything manages its own bushes and mushrooms. Groundwork's grid and mass planting still work for ordinary crops and saplings. Switching PlantEverything on or off in an existing world does not migrate earlier plantings.
 

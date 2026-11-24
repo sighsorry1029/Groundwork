@@ -47,7 +47,7 @@ internal static class PathOfValheimanCompatSystem
             Install(harmony, assembly);
             TryInstallSeedDrops(harmony, assembly, logWarning);
             logInfo($"Path of Valheiman {version} compatibility active after callback checks: shared planting/harvesting, growth and hive calculations coordinated; " +
-                    (UsesCultivation ? "Wild sowing controls cultivation.v2.yml planting; recipe costs remain in YAML." : "cultivation remains with PlantEverything/PoV."));
+                    (UsesCultivation ? "Wild sowing controls cultivation.yml planting; each planting costs one matching seed or spore." : "cultivation remains with PlantEverything/PoV."));
             return true;
         }
         catch (Exception ex)
@@ -203,6 +203,7 @@ internal static class PathOfValheimanCompatSystem
             catch (Exception ex)
             {
                 _povTunable = null;
+                CultivationSystem.InvalidateSeedProviders();
                 _seedWarning?.Invoke($"Cannot read Cuttings. Keeping PoV's seed drops: {ex.GetBaseException().Message}");
                 return false;
             }

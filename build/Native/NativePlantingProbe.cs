@@ -81,7 +81,8 @@ public static class NativePlantingProbe
             ("ExceptionAfterReceiptRetainsPlantAndPayment", AfterReceiptFailure),
             ("CancelBeforeSecondUnitRetainsFirstOnly", PartialCancellation),
             ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
-            ("FertilizerHotbar", f => f.FertilizerHotbar())
+            ("FertilizerHotbar", f => f.FertilizerHotbar()),
+            ("CultivationSeedRecipes", f => f.CultivationSeedRecipes())
         };
         int passed = 0;
         foreach (var test in cases)
@@ -352,6 +353,50 @@ public static class NativePlantingProbe
                 }
                 Check(!committed || created && State(created) != null, "Receipt has no matching native network crop");
             }
+        }
+
+        internal IEnumerator CultivationSeedRecipes()
+        {
+            var path = System.IO.Path.Combine(Paths.ConfigPath, "Groundwork", "cultivation.yml");
+            string original = System.IO.File.ReadAllText(path);
+            var table = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces;
+            var raspberry = ZNetScene.instance.GetPrefab("RaspberryBush");
+            var seed = ObjectDB.instance.GetItemPrefab("GW_SeedRaspberry").GetComponent<ItemDrop>();
+            var claims = mass.Assembly.GetType("Groundwork.CultivationSeedSystem", true).GetMethod("ClaimsPickable", Static);
+            var blocks = mass.Assembly.GetType("Groundwork.CultivationSystem", true).GetMethod("BlocksPlacement", Static);
+            void CheckSeedCost()
+            {
+                var costs = raspberry.GetComponent<Piece>().m_resources;
+                Check(table.m_pieces.Count(p => p == raspberry) == 1 && costs.Length == 1 &&
+                    costs[0].m_resItem == seed && costs[0].m_amount == 1 && !costs[0].m_recover,
+                    "Expected one non-refundable raspberry seed per planting");
+            }
+            IEnumerator Until(Func<bool> ready)
+            {
+                float deadline = Time.realtimeSinceStartup + 6f;
+                while (!ready() && Time.realtimeSinceStartup < deadline) yield return new WaitForSecondsRealtime(0.1f);
+                Check(ready(), "Cultivation YAML did not update the menu");
+            }
+            CheckSeedCost();
+            var planted = Spawn(raspberry, point + Vector3.right * 2);
+            var state = State(planted);
+            state.Set("Groundwork.Cultivation.Planted", true);
+            var pick = planted.GetComponent<Pickable>();
+            bool Claimed() => (bool)claims.Invoke(null, new object[] { pick });
+            try
+            {
+                Check(Claimed(), "Enabled species was missing its default seed claim");
+                System.IO.File.WriteAllText(path, "- prefab: RaspberryBush\n  plantable: false\n  seedDropChance: 1, 1\n");
+                yield return Until(() => !table.m_pieces.Contains(raspberry));
+                Check(!Claimed() && State(planted) == state && state.GetBool("Groundwork.Cultivation.Planted") &&
+                    (bool)blocks.Invoke(null, new object[] { planted.GetComponent<Piece>() }),
+                    "Disabling a species must release its drop, block stale placement and retain the saved plant");
+                System.IO.File.WriteAllText(path, "- prefab: RaspberryBush\n  resources: ['MissingModIngredient, 9']\n");
+                yield return Until(() => table.m_pieces.Contains(raspberry));
+                CheckSeedCost();
+                Check(Claimed(), "Omitted plantable and chances must restore the raspberry seed claim");
+            }
+            finally { System.IO.File.WriteAllText(path, original); }
         }
 
         internal IEnumerator FertilizerHotbar()

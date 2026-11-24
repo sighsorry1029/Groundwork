@@ -17,9 +17,11 @@ internal static class PlantationsSeedProbe
         Type bridge = mod.GetType("Groundwork.PlantationsSeedCompat", true);
         var lookup = (Lookup)Delegate.CreateDelegate(typeof(Lookup), bridge.GetMethod("TryGetVanillaSetting", methods));
         var cost = (Func<string, string, string>)Delegate.CreateDelegate(typeof(Func<string, string, string>),
-            bridge.GetMethod("DefaultSeedIngredient", methods));
+            bridge.GetMethod("PlantingSeed", methods));
         var shutdown = (Action)Delegate.CreateDelegate(typeof(Action), bridge.GetMethod("Shutdown", methods));
         var bind = (Action<Assembly>)Delegate.CreateDelegate(typeof(Action<Assembly>), bridge.GetMethod("Bind", methods));
+        var dirty = mod.GetType("Groundwork.CultivationSystem", true).GetField("_seedProvidersChanged", methods);
+        bool wasDirty = (bool)dirty.GetValue(null);
         const string plant = "LingonberryBush";
         const string ownSeed = "GW_TestLingonberrySeed";
         check(lookup(plant, out var absent) && absent == null && cost(plant, ownSeed) == ownSeed,
@@ -29,9 +31,9 @@ internal static class PlantationsSeedProbe
         try
         {
             string template = (string)mod.GetType("Groundwork.CultivationSystem").GetMethod("DefaultTemplate", methods).Invoke(null, null);
-            check(cost(plant, ownSeed) == null && !template.Contains("plantable: true") &&
-                  template.Contains("- GW_SeedLingonberry, 1"),
-                "A missing seed provider disables generated planting and preserves its seed cost");
+            check(cost(plant, ownSeed) == null && template.Contains("- prefab: LingonberryBush") &&
+                  !template.Contains("resources:"),
+                "A missing seed provider withholds the runtime recipe without changing the server's species list");
         }
         finally { unknown.SetValue(null, false); }
 
@@ -76,8 +78,8 @@ internal static class PlantationsSeedProbe
             check(lookup("Pickable_Fiddlehead", out var fern) && fern != null && fern(),
                 "Actual Plantations catalog has an independent Fiddlehead provider");
             settings["RD_LingonberryBush"].Value = false;
-            check(!lingonberry() && fern() && cost(plant, ownSeed) == ownSeed,
-                "A per-species settings change hands vanilla lingonberry to Groundwork without a rebind or a fern change");
+            check(!lingonberry() && fern() && cost(plant, ownSeed) == ownSeed && (bool)dirty.GetValue(null),
+                "A per-species settings change invalidates the planting cost and hands only lingonberry to Groundwork");
             check(!lookup("RD_LingonberryBush", out _) && !lookup("RD_LingonberryBush_seedling", out _),
                 "Disabling Plantations vanilla drops never hands its planted adults or seedlings to Groundwork");
             settings["RD_LingonberryBush"].Value = true;
@@ -90,6 +92,7 @@ internal static class PlantationsSeedProbe
         finally
         {
             shutdown();
+            dirty.SetValue(null, wasDirty);
             foreach (var field in originals)
                 field.Key.SetValue(null, field.Value);
         }

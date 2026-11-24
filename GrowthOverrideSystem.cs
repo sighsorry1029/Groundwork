@@ -24,7 +24,7 @@ internal static class GrowthOverrideSystem
     private const string PickablesReferenceFileName = "pickables.reference.yml";
     private const string PlantsOverrideFileName = "plants.yml";
     private const string PlantsReferenceFileName = "plants.reference.yml";
-    private const string CultivationFileName = "cultivation.v2.yml";
+    private const string CultivationFileName = "cultivation.yml";
     private const string SyncedYamlIdentifier = "groundwork_growth_yaml";
     private const double ReloadDebounceMilliseconds = 350d;
     private const float SceneSettleDelaySeconds = 1f;
@@ -63,6 +63,7 @@ internal static class GrowthOverrideSystem
         new(StringComparer.OrdinalIgnoreCase);
 
     private static GroundworkPlugin? _owner;
+    private static Action<string>? _warnUnsupportedCultivation;
     private static ConfigEntry<GroundworkPlugin.Toggle>? _cultivationSetting;
     internal static bool UsesCultivationYaml =>
         !PlantEverythingCompatSystem.IsActive && _cultivationSetting?.Value != GroundworkPlugin.Toggle.Off;
@@ -217,6 +218,7 @@ internal static class GrowthOverrideSystem
     internal static void Initialize(GroundworkPlugin owner, ConfigSync configSync)
     {
         _owner = owner;
+        _warnUnsupportedCultivation = GroundworkPlugin.ModLogger.LogWarning;
         _configSync = configSync;
         _configSync.SourceOfTruthChanged += OnSourceOfTruthChanged;
         _syncedYaml = new CustomSyncedValue<string>(configSync, SyncedYamlIdentifier, "");
@@ -268,6 +270,7 @@ internal static class GrowthOverrideSystem
         _applicationPending = false;
         _scene = null;
         _owner = null;
+        _warnUnsupportedCultivation = null;
         _authorityMode = AuthorityMode.Unknown;
     }
 
@@ -827,7 +830,7 @@ internal static class GrowthOverrideSystem
     {
         Dictionary<string, PickableGrowthOverride> pickableRules = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, PlantGrowthOverride> plantRules = new(StringComparer.OrdinalIgnoreCase);
-        List<CultivationSystem.Entry> cultivationRules = CultivationSystem.NormalizeEntries(cultivation);
+        List<CultivationSystem.Entry> cultivationRules = CultivationSystem.NormalizeEntries(cultivation, _warnUnsupportedCultivation);
 
         foreach (PickableGrowthEntry raw in pickables)
         {
@@ -2049,7 +2052,7 @@ internal static class GrowthOverrideSystem
         return string.Join(Environment.NewLine, new[]
         {
             "# Groundwork Pickable respawn and Farming overrides.",
-            "# Cultivator recipes and seed drops are configured separately in cultivation.v2.yml.",
+            "# Cultivator recipes and seed drops are configured separately in cultivation.yml.",
             $"# Copy exact prefab names and observed values from {PickablesReferenceFileName}.",
             "# This root document is a YAML sequence. Legacy mapping fields are not supported.",
             "#",

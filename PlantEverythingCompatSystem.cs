@@ -26,7 +26,7 @@ internal static class PlantEverythingCompatSystem
         }
 
         GroundworkPlugin.ModLogger.LogInfo(
-            "PlantEverything compatibility active: cultivation.v2.yml, Groundwork Cultivator removal, " +
+            "PlantEverything compatibility active: cultivation.yml, Groundwork Cultivator removal, " +
             "and harvested visuals are disabled. Growth bonuses remain active. Existing cultivation files are preserved.");
     }
 

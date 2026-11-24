@@ -12,24 +12,24 @@ When the compatibility adapter is active and PlantEverything is absent, PoV's **
 
 | Effective PoV setting | New planting with the Cultivator |
 | --- | --- |
-| `true` | Groundwork's valid, `plantable: true` entries in `cultivation.v2.yml` are available. YAML defines the ingredients, amounts, cultivated-ground requirement, biomes and spacing. |
+| `true` | Enabled species in `cultivation.yml` cost one matching seed or spore each. YAML controls placement restrictions and spacing. |
 | `false` | Those additional recipes are hidden and new placement is blocked. Ordinary vanilla crops, saplings and terrain tools keep their existing behavior. |
 
 Wild sowing defaults to `true` in PoV 5.1.0. Groundwork reads PoV's effective setting without rewriting PoV's configuration. PoV 5.1.0 synchronizes this balance setting from the host; dedicated-server operators should set it on the server. Live changes refresh the recipe menu on the next Groundwork update.
 
 PoV's separate `PT_wild_*` planting recipes are suppressed while Groundwork supplies cultivation. They cannot provide a second, cheaper route around YAML costs or restrictions. An empty YAML file or `plantable: false` does not reopen the PoV route. PoV's prefab registration is preserved so this change does not intentionally delete existing PoV plantings. Existing Groundwork plantings also retain their growth, harvested visuals and removal behavior when Wild sowing is switched off. Neither type is converted to the other.
 
-**Wild sowing is a setting, not the Cuttings node.** Groundwork does not require a personal Cuttings unlock to use a recipe. Cuttings controls PoV's seed drops. Adding a seed cost makes seed possession a requirement, and those seeds can also be obtained from other players. Turning off Cuttings does not delete seeds players already own.
+**Wild sowing is a setting, not the Cuttings node.** Groundwork does not require a personal Cuttings unlock to use a recipe. Cuttings controls PoV's seed drops. Players can plant seeds obtained from other players. Turning off Cuttings does not delete seeds players already own.
 
 With Groundwork's `Enable Cultivation YAML` set to `Off`, both sets of forage planting recipes stay hidden even when Wild sowing is enabled. Cuttings uses PoV's usual seed rewards.
 
-If **PlantEverything** is installed, Groundwork's existing PlantEverything handoff takes precedence: Groundwork does not load or generate `cultivation.v2.yml`, and this YAML gate does not take over PoV's recipes. This does not add new PlantEverything–PoV coordination.
+If **PlantEverything** is installed, Groundwork's existing PlantEverything handoff takes precedence: Groundwork does not load or generate `cultivation.yml`, and this YAML gate does not take over PoV's recipes. This does not add new PlantEverything–PoV coordination.
 
-## Optional PoV seed ingredients
+## Cuttings seed rewards
 
-On a species with a Groundwork `seedDropChance` entry, Cuttings unlocks a chance to obtain that species' Groundwork seed or spore. One accepted harvest rolls once, using its YAML chances and the harvester's effective Farming level. At frozen Farming 0 the base chance still applies. A zero PoV Cuttings chance disables the reward. On an unsupported Cuttings contract or a species without a Groundwork claim, PoV keeps its usual seed behavior. Wild sowing controls new planting separately.
+For an enabled Groundwork species, compatible Cuttings unlocks the Groundwork seed or spore roll. One successful harvest uses the species' configured chances and the harvester's Farming level. A frozen Farming level of 0 keeps the base chances. A zero PoV Cuttings chance disables the reward. Plantations retains priority for species whose vanilla seed drops it supplies.
 
-New default recipes contain an explicit seed ingredient. Existing v2 YAML is not rewritten when PoV is installed, removed or updated. If your recipe uses a PoV seed, omit `seedDropChance` to keep the native Cuttings drop. Existing inventory items keep their prefab IDs.
+With `plantable: false`, or with no entry for the species, Groundwork releases its seed claim and PoV can give its own reward. If Groundwork cannot verify the Cuttings handoff, PoV keeps its own rewards and Groundwork skips recipes that depend on that handoff. Existing seeds keep their prefab IDs.
 
 These are PoV's fallback seed mappings by harvested **item prefab**. PoV may select a registered seedling's ingredient first, including from another mod. The first twelve entries also exist in 5.1.0.
 
@@ -50,45 +50,18 @@ These are PoV's fallback seed mappings by harvested **item prefab**. PoV may sel
 | `Lingonberry` | `PT_SeedLingonberry` (6.0.14) |
 | `Fiddleheadfern` | `PT_SporeFiddlehead` (6.0.14) |
 
-This ingredient list does not make every corresponding plant eligible for Groundwork cultivation. Its normal requirement still applies: a supported networked Pickable with a repeating native respawn timer. Ordinary `Plant` crops and saplings are not registered through `cultivation.v2.yml`.
+These PoV items are useful for identifying existing inventory and native Cuttings rewards. Groundwork's Cultivator recipes automatically use one matching Groundwork or Plantations seed. A `PT_Seed*` or `PT_Spore*` entry in an old `resources` list does not change that cost. Ordinary crops and saplings retain their usual recipes.
 
-PoV 5.1.0 has no seed mapping for Lingonberry or Fiddlehead fern. In that version you can use Groundwork's seed items or keep the existing material costs.
-
-### Example: add a seed to a blueberry recipe
-
-Replace the existing `BlueberryBush` entry in `cultivation.v2.yml`; do not append a duplicate. This example charges all three listed ingredients for each bush:
-
-```yaml
-- prefab: BlueberryBush
-  plantable: true
-  resources:
-    - Blueberries, 30
-    - Pukeberries, 5
-    - PT_SeedBlueberry, 1
-  cultivatedGroundOnly: true
-  spacing: 2
-```
-
-You may choose different amounts or remove a produce requirement yourself. Groundwork does not add a hidden seed charge beyond this list.
-
-### Example: keep Lingonberry's explicit costs and biome
-
-Replace the existing `LingonberryBush` entry with:
+### Lingonberry example
 
 ```yaml
 - prefab: LingonberryBush
-  plantable: true
-  resources:
-    - Lingonberry, 30
-    - RottenMeat, 15
   cultivatedGroundOnly: false
   biomes: [DeepNorth]
   spacing: 2
 ```
 
-There is no PoV seed requirement in this example. Wild sowing must still be enabled for new planting, and Groundwork's Deep North restriction and material costs remain in effect.
-
-Use Groundwork's existing YAML authority and synchronization settings. A missing ingredient prefab produces a warning and prevents that recipe from being registered; the missing cost is never silently dropped. If you remove PoV later, update any `PT_Seed*` or `PT_Spore*` requirements yourself.
+This enables planting and seed drops for Lingonberry. The default chances are 1% wild and 0.25% planted, before the Farming multiplier. Wild sowing must be enabled for new planting.
 
 ## Other compatibility behavior
 
@@ -99,7 +72,7 @@ Use Groundwork's existing YAML authority and synchronization settings. A missing
 - **Growth:** Explicit `plants.yml` grow times are applied before PoV's growth bonus and Groundwork's effects. PoV wild-regrowth bonuses use a separate per-cycle rate combined with Groundwork's required time, rather than backdating the harvest timestamp. PoV's existing owner eligibility remains in place; this does not add remote-owner bonus delivery. Previously backdated timestamps are not migrated.
 - **Hives:** Node bonuses and Groundwork effects share production-time and capacity calculations. Winter Hive's biome permission is respected. Builder credit, extra rewards, Hive Chain, Swarm Split and other PoV node behavior remain enabled. Stored honey is preserved when effective capacity decreases.
 - **Replanting and hints:** Quick Replant supplies its actual player to Groundwork's planting-skill snapshot. Bed Watch uses Groundwork's remaining-time calculation; only its duplicate timer is suppressed when Groundwork displays one. Other PoV credit/planter text is retained.
-- **Biome rules:** Explicit administrator restrictions take precedence over PoV's planting unlock for matching `plants.yml` entries. That unlock is not extended to Groundwork's `cultivation.v2.yml` Pickable recipes.
+- **Biome rules:** Explicit administrator restrictions take precedence over PoV's planting unlock for matching `plants.yml` entries. That unlock is not extended to Groundwork's `cultivation.yml` Pickable recipes.
 
 ## Validation scope
 
@@ -110,6 +83,6 @@ Automated checks use original game/PoV assemblies in an isolated Mono process an
 Before deploying to an existing multiplayer world, verify:
 
 1. Wild sowing on/off on the host, including a client joining after a change and a previously selected recipe.
-2. Exact material consumption for single and mass planting with and without sufficient PoV seeds; no alternative PoV recipe appears.
+2. Exact material consumption for single and mass planting with and without sufficient matching seeds; no alternative PoV recipe appears.
 3. Existing Groundwork and PoV plantings after save/reload, harvest, removal and network-owner changes.
 4. Broad Sowing unlock/refund, simultaneous harvests, and the server's YAML synchronization mode.

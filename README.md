@@ -50,7 +50,7 @@ Equip a Cultivator and select a crop. Press **G** to snap it to the planting gri
 | Pickaxe | **Left Alt + mouse wheel** adjusts the size of your primary dig. |
 | Scythe | Swing to harvest mature crops and eligible forage within reach. |
 
-Harvest wild berries, mushrooms, and herbs for a chance to find seeds or spores. Your Farming level improves the odds. Groundwork-grown plants can also give seeds at a lower rate. The new default recipes use one matching seed per planting.
+Harvest wild berries, mushrooms, and herbs for a chance to find seeds or spores. Your Farming level improves the odds. Groundwork-grown plants can also give seeds at a lower rate. Each forage planting costs one matching seed or spore.
 
 Beehives pollinate nearby crops and regrowing forage during dry daylight. Collect honey regularly for a stronger pollination bonus. Hover over a crop, a foraging target, or a hive to see when it will be ready.
 
@@ -58,7 +58,7 @@ Beehives pollinate nearby crops and regrowing forage during dry daylight. Collec
 
 Change hotkeys and hover text in `BepInEx/config/sighsorry.Groundwork.cfg`. Each player can set crop, foraging, and beehive hints to `Off`, `Compact`, or `Detailed` independently.
 
-The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.v2.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
+The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
 
 Turn on **Enable Fertilizer** to use hotbar items on healthy growing plants or regrowing forage. Aim at one target and press the item's hotbar key. It uses only as many items as needed from that stack. Each Pukeberry advances the timer by 16m 40s and each piece of Rotten Meat by 8m 20s. With FineDining installed, Rotten Produce gives 8m 20s and Rotten Food gives 16m 40s. Edit `fertilizer.yml` to change the seconds per item or add item prefab names. Plants must have passed their initial 10-second health check. Forage with a separate regrowth condition, such as vineberries, keeps its normal cycle. Fertilizer is off by default.
 
@@ -66,7 +66,7 @@ Turn on **Enable Fertilizer** to use hotbar items on healthy growing plants or r
 
 > **Path of Valheiman** — Broad Sowing unlocks planting batches up to 25. Wild sowing controls access to the YAML recipes. With compatible Cuttings support, the node unlocks the configured Groundwork seed drops.
 
-**PlantEverything** takes over forage planting, removal, and harvested visuals. Groundwork skips `cultivation.v2.yml`. Grid planting for ordinary crops and saplings, terrain tools, and beehive bonuses remain available.
+**PlantEverything** takes over forage planting, removal, and harvested visuals. Groundwork skips `cultivation.yml`. Grid planting for ordinary crops and saplings, terrain tools, and beehive bonuses remain available.
 
 **Plantations** keeps its own seedlings and adult plants. Its per-species vanilla seed setting takes priority on shared forage.
 

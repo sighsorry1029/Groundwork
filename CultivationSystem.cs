@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -22,6 +21,7 @@ internal static class CultivationSystem
     private static readonly Dictionary<string, Registration> Registrations = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> NaturalRemovalTargets = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ReportedWarnings = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> ReportedUnmappedPrefabs = new(StringComparer.OrdinalIgnoreCase);
     private static ZNetScene? _scene;
     private static ObjectDB? _objectDb;
     private static PieceTable? _cultivatorTable;
@@ -34,8 +34,9 @@ internal static class CultivationSystem
     public sealed class Entry
     {
         public string Prefab { get; set; } = "";
-        public bool? Plantable { get; set; }
-        public string[] Resources { get; set; } = Array.Empty<string>();
+        public bool Plantable { get; set; } = true;
+        // Accepted from released cultivation.yml files. Never used for costs or sent to clients.
+        public string[]? Resources { get; set; }
         public bool CultivatedGroundOnly { get; set; } = true;
         public float Spacing { get; set; } = 1f;
         public PlantBiomeList? Biomes { get; set; }
@@ -43,7 +44,7 @@ internal static class CultivationSystem
         internal CultivationSeedSystem.SeedRule? SeedDrop { get; set; }
     }
 
-    internal static List<Entry> NormalizeEntries(IEnumerable<Entry> entries)
+    internal static List<Entry> NormalizeEntries(IEnumerable<Entry> entries, Action<string>? warnUnsupported)
     {
         List<Entry> result = [];
         if (!GrowthOverrideSystem.UsesCultivationYaml)
@@ -60,6 +61,16 @@ internal static class CultivationSystem
             }
 
             string prefab = entry.Prefab.Trim();
+            var recipe = Array.Find(DefaultRecipes, r => string.Equals(r.Plant, prefab, StringComparison.OrdinalIgnoreCase));
+            if (recipe.Seed == null)
+            {
+                if (entry.Plantable && warnUnsupported != null && ReportedUnmappedPrefabs.Add(prefab))
+                {
+                    warnUnsupported($"Skipping cultivation for '{prefab}': no seed or spore is mapped to this prefab.");
+                }
+                continue;
+            }
+            prefab = recipe.Plant;
             if (!names.Add(prefab))
             {
                 throw new InvalidDataException($"Duplicate cultivation prefab '{prefab}'.");
@@ -68,43 +79,19 @@ internal static class CultivationSystem
             Entry normalized = new()
             {
                 Prefab = prefab,
+                Plantable = entry.Plantable,
                 CultivatedGroundOnly = entry.CultivatedGroundOnly,
                 Spacing = entry.Spacing,
                 Biomes = GrowthOverrideSystem.NormalizeBiomeList(entry.Biomes, prefab)
             };
-            if (entry.SeedDropChance != null)
+            if (entry.Plantable)
             {
-                string? seed = Array.Find(DefaultRecipes, r => string.Equals(r.Plant, prefab, StringComparison.OrdinalIgnoreCase)).Seed;
-                if (seed == null)
-                    throw new InvalidDataException($"Cultivation '{prefab}': no Groundwork seed is defined for seedDropChance.");
-                normalized.SeedDrop = CultivationSeedSystem.SeedRule.Parse(prefab, seed, entry.SeedDropChance);
+                normalized.SeedDrop = CultivationSeedSystem.SeedRule.Parse(prefab, recipe.Seed, entry.SeedDropChance ?? DefaultChances);
                 normalized.SeedDropChance = normalized.SeedDrop.ChancePair;
             }
             if (!IsFinitePositive(entry.Spacing) || entry.Spacing > 100f)
             {
                 throw new InvalidDataException($"Cultivation '{prefab}': spacing must be greater than 0 and at most 100 metres.");
-            }
-
-            // Keep and validate recipe settings even while planting is disabled, so re-enabling
-            // a rule requires only changing plantable.
-            HashSet<string> resources = new(StringComparer.OrdinalIgnoreCase);
-            List<string> tuples = [];
-            foreach (string tuple in entry.Resources ?? Array.Empty<string>())
-            {
-                ParseResource(tuple, prefab, out string item, out int amount);
-                if (!resources.Add(item))
-                {
-                    throw new InvalidDataException($"Cultivation '{prefab}': duplicate resource '{item}'.");
-                }
-
-                tuples.Add(item + ", " + amount.ToString(CultureInfo.InvariantCulture));
-            }
-
-            normalized.Resources = tuples.ToArray();
-            normalized.Plantable = entry.Plantable ?? tuples.Count > 0;
-            if (normalized.Plantable == true && tuples.Count == 0)
-            {
-                throw new InvalidDataException($"Cultivation '{prefab}': plantable: true requires at least one resource tuple 'Item, amount'.");
             }
 
             result.Add(normalized);
@@ -174,25 +161,34 @@ internal static class CultivationSystem
 
     internal static bool BlocksPlacement(Piece? piece)
     {
-        if (!GrowthOverrideSystem.UsesCultivationYaml && !PlantEverythingCompatSystem.IsActive &&
-            piece != null && piece.m_description == PieceDescription)
-            return true;
-        if (!PathOfValheimanCompatSystem.UsesCultivation || piece == null)
+        if (piece == null || PlantEverythingCompatSystem.IsActive)
             return false;
+        if (piece.m_description == PieceDescription)
+            return !GrowthOverrideSystem.UsesCultivationYaml || !PathOfValheimanCompatSystem.CultivationEnabled ||
+                   _seedProvidersChanged || GetPlantingRule(piece) == null;
+        if (!PathOfValheimanCompatSystem.UsesCultivation) return false;
         string prefab = PrefabName(piece);
         // Also reject a stale PoV selection after its menu entry has been removed.
         if (prefab.StartsWith("PT_wild_", StringComparison.Ordinal))
             return true;
-        return (piece.m_description == PieceDescription || Registrations.ContainsKey(prefab)) &&
+        return Registrations.ContainsKey(prefab) &&
                (!PathOfValheimanCompatSystem.CultivationEnabled || GetPlantingRule(piece) == null);
     }
 
-    // Called on Unity's main thread, including on dedicated servers. The unchanged path
-    // reads one cached config entry; only a transition touches prefabs or refreshes the UI.
+    private static volatile bool _seedProvidersChanged;
+    internal static void InvalidateSeedProviders() => _seedProvidersChanged = true;
+
+    // External config changes are coalesced on Unity's main thread.
     internal static void RefreshPlantingAvailability()
     {
         if (_cultivatorTable == null)
             return;
+        if (_seedProvidersChanged)
+        {
+            _seedProvidersChanged = false;
+            SynchronizeRegistrations();
+            return;
+        }
         bool enabled = GrowthOverrideSystem.UsesCultivationYaml && PathOfValheimanCompatSystem.CultivationEnabled;
         if (_appliedPlantingEnabled == enabled)
             return;
@@ -230,8 +226,8 @@ internal static class CultivationSystem
         }
 
         string prefab = PrefabName(piece);
-        return Registrations.ContainsKey(prefab) &&
-               Rules.TryGetValue(prefab, out Entry? rule) && rule.Plantable == true
+        return Registrations.TryGetValue(prefab, out var registration) && registration.AddedToPieceTable &&
+               Rules.TryGetValue(prefab, out Entry? rule) && rule.Plantable
             ? rule
             : null;
     }
@@ -348,8 +344,10 @@ internal static class CultivationSystem
         CultivationPieceIcons.Shutdown();
         Rules.Clear();
         ReportedWarnings.Clear();
+        ReportedUnmappedPrefabs.Clear();
         NaturalRemovalTargets.Clear();
         _naturalRemovalConfigApplied = false;
+        _seedProvidersChanged = false;
         _appliedNaturalRemovalEnabled = false;
         _appliedNaturalRemovalPrefabs = "";
         _scene = null;
@@ -381,7 +379,7 @@ internal static class CultivationSystem
         HashSet<string> desiredNaturalRemovalTargets = GetDesiredNaturalRemovalTargets();
         foreach (Registration registration in Registrations.Values.ToArray())
         {
-            bool planting = Rules.TryGetValue(registration.Name, out Entry? rule) && rule.Plantable == true;
+            bool planting = Rules.TryGetValue(registration.Name, out Entry? rule) && rule.Plantable;
             bool removalOnly = !planting && desiredNaturalRemovalTargets.Contains(registration.Name);
             if ((!planting && !removalOnly) || registration.AddedToPieceTable != planting)
             {
@@ -392,7 +390,7 @@ internal static class CultivationSystem
 
         foreach (Entry rule in Rules.Values)
         {
-            if (rule.Plantable != true)
+            if (!rule.Plantable)
             {
                 continue;
             }
@@ -409,12 +407,6 @@ internal static class CultivationSystem
                 RemoveRegistration(rule.Prefab);
                 Warn(rule.Prefab, ex.GetBaseException().Message);
             }
-        }
-
-        foreach (Entry entry in Rules.Values)
-        {
-            if (entry.SeedDrop == null || (entry.Plantable == true && !Registrations.ContainsKey(entry.Prefab))) continue;
-            CultivationSeedSystem.Register(entry, FindPrefab(entry.Prefab), _objectDb, _scene);
         }
 
         NaturalRemovalTargets.Clear();
@@ -442,7 +434,7 @@ internal static class CultivationSystem
 
         // Retain removal for saved planted objects even when their recipe is no longer configured.
         Pickable[] loadedPickables = Object.FindObjectsByType<Pickable>(FindObjectsSortMode.None);
-        table.m_canRemovePieces = Rules.Values.Any(rule => rule.Plantable == true) ||
+        table.m_canRemovePieces = Registrations.Values.Any(r => r.AddedToPieceTable) ||
                                   NaturalRemovalTargets.Count > 0 || loadedPickables.Any(IsPlantedPickable) ||
                                   _originalCanRemove;
         RefreshLoadedPieces(loadedPickables);
@@ -472,8 +464,20 @@ internal static class CultivationSystem
             return false;
         }
 
-        if (!TryResolveRequirements(rule, out Piece.Requirement[] requirements))
+        string? seedName = PlantationsSeedCompat.PlantingSeed(rule.Prefab, rule.SeedDrop!.Item);
+        if (seedName == null)
         {
+            Warn(rule.Prefab, "no compatible seed provider is available");
+            return false;
+        }
+
+        GameObject? seed = GroundworkSeedItems.IsBuiltIn(seedName)
+            ? GroundworkSeedItems.Resolve(seedName, _objectDb, _scene)
+            : _objectDb!.GetItemPrefab(seedName);
+        var item = seed != null ? seed.GetComponent<ItemDrop>() : null;
+        if (item == null || seed!.name != seedName || _scene!.GetPrefab(seedName) != seed || seed.GetComponent<ZNetView>() == null)
+        {
+            Warn(rule.Prefab, $"seed '{seedName}' is not a registered network item");
             return false;
         }
 
@@ -493,8 +497,9 @@ internal static class CultivationSystem
             table.m_pieces.Add(prefab);
         }
 
-        ConfigurePiece(registration.Piece, pickable, requirements,
+        ConfigurePiece(registration.Piece, pickable, [new Piece.Requirement { m_resItem = item, m_amount = 1, m_amountPerLevel = 0, m_recover = false }],
             rule.CultivatedGroundOnly, FindPlacementEffects(table));
+        CultivationSeedSystem.Register(rule, prefab, _objectDb!, _scene!);
         return true;
     }
 
@@ -623,28 +628,6 @@ internal static class CultivationSystem
         }
     }
 
-    private static bool TryResolveRequirements(Entry rule, out Piece.Requirement[] requirements)
-    {
-        List<Piece.Requirement> resolved = [];
-        foreach (string tuple in rule.Resources)
-        {
-            ParseResource(tuple, rule.Prefab, out string name, out int amount);
-            ItemDrop? item = GroundworkSeedItems.IsBuiltIn(name)
-                ? GroundworkSeedItems.Resolve(name, _objectDb, _scene)?.GetComponent<ItemDrop>()
-                : FindItem(_objectDb!, name);
-            if (item == null)
-            {
-                Warn(rule.Prefab, $"resource item '{name}' was not found");
-                requirements = Array.Empty<Piece.Requirement>();
-                return false;
-            }
-
-            resolved.Add(new Piece.Requirement { m_resItem = item, m_amount = amount, m_amountPerLevel = 0, m_recover = false });
-        }
-
-        requirements = resolved.ToArray();
-        return true;
-    }
 
     private static GameObject? FindPrefab(string name)
     {
@@ -746,17 +729,6 @@ internal static class CultivationSystem
                 StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    private static void ParseResource(string tuple, string prefab, out string item, out int amount)
-    {
-        string[] parts = (tuple ?? "").Split(',');
-        item = parts.Length > 0 ? parts[0].Trim() : "";
-        amount = 0;
-        if (parts.Length != 2 || item.Length == 0 ||
-            !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out amount) || amount <= 0)
-        {
-            throw new InvalidDataException($"Cultivation '{prefab}': resource '{tuple}' must be 'Item, positive integer'.");
-        }
-    }
 
     private static void Warn(string prefab, string reason)
     {
@@ -868,19 +840,20 @@ internal static class CultivationSystem
         }
     }
 
-    private static readonly (string Plant, string Seed, string ExtraCost, int Spacing)[] DefaultRecipes =
+    private const string DefaultChances = "0.01, 0.0025";
+    private static readonly (string Plant, string Seed, int Spacing)[] DefaultRecipes =
     [
-        ("RaspberryBush", "GW_SeedRaspberry", "Resin, 15", 2),
-        ("Pickable_Mushroom", "GW_SporeMushroom", "Resin, 15", 1),
-        ("Pickable_Dandelion", "GW_SeedDandelion", "Resin, 15", 1),
-        ("BlueberryBush", "GW_SeedBlueberry", "Pukeberries, 5", 2),
-        ("Pickable_Mushroom_yellow", "GW_SporeYellowMushroom", "Pukeberries, 5", 1),
-        ("Pickable_Thistle", "GW_SeedThistle", "Pukeberries, 5", 1),
-        ("CloudberryBush", "GW_SeedCloudberry", "RottenMeat, 10", 2),
-        ("Pickable_SmokePuff", "GW_SporeSmokePuff", "RottenMeat, 15", 1),
-        ("Pickable_Fiddlehead", "GW_SporeFiddlehead", "RottenMeat, 15", 1),
-        ("LingonberryBush", "GW_SeedLingonberry", "RottenMeat, 20", 2),
-        ("Pickable_Mushroom_blue", "GW_SporeBlueMushroom", "MushroomBlue, 5", 1)
+        ("RaspberryBush", "GW_SeedRaspberry", 2),
+        ("Pickable_Mushroom", "GW_SporeMushroom", 1),
+        ("Pickable_Dandelion", "GW_SeedDandelion", 1),
+        ("BlueberryBush", "GW_SeedBlueberry", 2),
+        ("Pickable_Mushroom_yellow", "GW_SporeYellowMushroom", 1),
+        ("Pickable_Thistle", "GW_SeedThistle", 1),
+        ("CloudberryBush", "GW_SeedCloudberry", 2),
+        ("Pickable_SmokePuff", "GW_SporeSmokePuff", 1),
+        ("Pickable_Fiddlehead", "GW_SporeFiddlehead", 1),
+        ("LingonberryBush", "GW_SeedLingonberry", 2),
+        ("Pickable_Mushroom_blue", "GW_SporeBlueMushroom", 1)
     ];
 
     internal static string DefaultTemplate()
@@ -888,27 +861,18 @@ internal static class CultivationSystem
         List<string> sections =
         [
             "# Edit on the server (single-player: edit locally).\n" +
-            "# Costs are per planted instance; new plantings start empty and must regenerate.\n" +
-            "# Uprooting gives no materials or harvest.\n" +
-            "# Respawn times and Farming settings: pickables.yml.\n" +
-            "# seedDropChance: wild chance, planted chance per successful harvest, before the Farming multiplier.\n" +
-            "# Omit seedDropChance to leave seed drops to other mods."
+            "# Each planting costs one matching seed or spore and starts empty. Uprooting gives nothing.\n" +
+            "# Omit plantable to enable planting and seed drops. Set it to false to turn both off.\n" +
+            $"# Optional seedDropChance: {DefaultChances} (wild, planted; before the Farming multiplier).\n" +
+            "# Respawn times and Farming settings: pickables.yml."
         ];
 
         foreach (var recipe in DefaultRecipes)
         {
-            string? seed = PlantationsSeedCompat.DefaultSeedIngredient(recipe.Plant, recipe.Seed);
             bool deepNorth = recipe.Plant == "LingonberryBush";
-            string plantable = seed == null ? "false # Set an available seed ingredient before enabling." : "true";
             string entry = $"- prefab: {recipe.Plant}\n" +
-                           $"  plantable: {plantable}\n" +
-                           "  seedDropChance: 0.01, 0.0025\n" +
-                           "  resources:\n" +
-                           $"    - {seed ?? recipe.Seed}, 1\n" +
-                           $"    - {recipe.ExtraCost}\n" +
-                           $"  cultivatedGroundOnly: {(deepNorth ? "false" : "true")}\n" +
                            $"  spacing: {recipe.Spacing}";
-            if (deepNorth) entry += "\n  biomes: [DeepNorth]";
+            if (deepNorth) entry += "\n  cultivatedGroundOnly: false\n  biomes: [DeepNorth]";
             if (recipe.Plant == "RaspberryBush")
                 entry += "\n  # spacing defaults to 1 metre between plant centers; grid and mass planting use the same distance.\n" +
                          "  # biomes: [Meadows, BlackForest, Plains] # Omit for unrestricted planting.\n" +

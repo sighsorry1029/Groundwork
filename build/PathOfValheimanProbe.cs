@@ -319,7 +319,8 @@ internal static class PathOfValheimanProbe
         table.m_canRemovePieces = true;
         var prefab = ManagedUnityObject<UnityEngine.GameObject>();
         var piece = ManagedUnityObject<Piece>();
-        piece.m_resources = new[] { new Piece.Requirement { m_amount = 30 } };
+        var seedCost = new Piece.Requirement { m_amount = 1 };
+        piece.m_resources = new[] { seedCost };
         piece.m_description = "$groundwork_cultivation_description";
         _povPiece = ManagedUnityObject<Piece>();
         _wildTable = ManagedUnityObject<PieceTable>();
@@ -337,7 +338,6 @@ internal static class PathOfValheimanProbe
             object rule = Activator.CreateInstance(entry);
             entry.GetProperty("Prefab").SetValue(rule, "RaspberryBush");
             entry.GetProperty("Plantable").SetValue(rule, true);
-            entry.GetProperty("Resources").SetValue(rule, new[] { "Raspberry, 30", "PT_SeedRaspberry, 2" });
             rules.Add("RaspberryBush", rule);
             Type registration = cultivation.GetNestedType("Registration", BindingFlags.NonPublic);
             registrations.Add("RaspberryBush", Activator.CreateInstance(registration, BindingFlags.Instance | BindingFlags.NonPublic,
@@ -385,9 +385,9 @@ internal static class PathOfValheimanProbe
             setting.Value = true;
             Call("RefreshPlantingAvailability");
             Call("RefreshPlantingAvailability");
-            assert(table.m_pieces.Count == 1 && piece.m_resources[0].m_amount == 30 &&
-                   ((string[])entry.GetProperty("Resources").GetValue(rule)).SequenceEqual(new[] { "Raspberry, 30", "PT_SeedRaspberry, 2" }),
-                "Re-enable restores one menu entry without changing or injecting recipe costs");
+            assert(table.m_pieces.Count == 1 && piece.m_resources.Length == 1 &&
+                   ReferenceEquals(seedCost, piece.m_resources[0]) && seedCost.m_amount == 1,
+                "Re-enable restores one menu entry and retains its single seed requirement");
             entry.GetProperty("Plantable").SetValue(rule, false);
             assert((bool)Call("BlocksPlacement", piece), "Disabled YAML rule blocks a stale selection");
             rules.Clear();

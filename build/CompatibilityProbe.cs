@@ -183,12 +183,9 @@ public static class CompatibilityProbe
         bool HasDefaultChances(object drop) =>
             (float)drop.GetType().GetField("WildChance", instance).GetValue(drop) == 0.01f &&
             (float)drop.GetType().GetField("PlantedChance", instance).GetValue(drop) == 0.0025f;
-        Assert(entries.Count == 10 && entries.Cast<object>().All(entry => {
-            object seed = Drop(entry);
-            string id = (string)seed.GetType().GetField("Item", instance).GetValue(seed);
-            string[] costs = (string[])entry.GetType().GetProperty("Resources").GetValue(entry);
-            return HasDefaultChances(seed) && costs.Length == 2 && costs[0] == id + ", 1";
-        }), "All ten standalone recipes consume one species seed and preserve both v2 probabilities across sync");
+        Assert(entries.Count == 10 && entries.Cast<object>().All(entry =>
+            (bool)entry.GetType().GetProperty("Plantable").GetValue(entry) && HasDefaultChances(Drop(entry))) &&
+            !canonical.Contains("resources:"), "All ten species opt in by default and preserve both probabilities across sync without legacy costs");
         string blueExample = string.Join("\n", template.Split('\n')
             .SkipWhile(line => !line.StartsWith("# - prefab: Pickable_Mushroom_blue", StringComparison.Ordinal))
             .TakeWhile(line => line.StartsWith("# ", StringComparison.Ordinal))
@@ -198,22 +195,21 @@ public static class CompatibilityProbe
         object blue = ((IList)optIn[3].GetType().GetProperty("Cultivation", instance).GetValue(optIn[3])).Cast<object>().Single();
         object blueDrop = Drop(blue);
         Assert((string)blue.GetType().GetProperty("Prefab").GetValue(blue) == "Pickable_Mushroom_blue" &&
-               HasDefaultChances(blueDrop) && (string)blueDrop.GetType().GetField("Item", instance).GetValue(blueDrop) == "GW_SporeBlueMushroom" &&
-               ((string[])blue.GetType().GetProperty("Resources").GetValue(blue)).SequenceEqual(new[] { "GW_SporeBlueMushroom, 1", "MushroomBlue, 5" }),
-            "Opting in gives the blue mushroom its own spore drop and preserves the five-mushroom planting cost");
+               HasDefaultChances(blueDrop) && (string)blueDrop.GetType().GetField("Item", instance).GetValue(blueDrop) == "GW_SporeBlueMushroom",
+            "Opting in gives blue mushrooms their mapped spore and the default probabilities");
         foreach (string pair in new[] { "1.01, 0", "0, -0.01", "NaN, 0", "0, Infinity", "0.01", "1, 0, 1", "invalid, 0" })
         {
             object[] bad = { "[]", "[]", "- prefab: RaspberryBush\n  seedDropChance: " + pair, null, null };
             Assert(!(bool)read.Invoke(null, bad), "Reject malformed or out-of-range seedDropChance: " + pair);
         }
-        object[] unknown = { "[]", "[]", "- prefab: UnmappedPlant\n  seedDropChance: 0, 1\n  resources: ['GW_SeedRaspberry, 1']", null, null };
-        Assert(!(bool)read.Invoke(null, unknown), "A recipe ingredient never supplies a drop mapping for an unknown species");
-        object[] old = { "[]", "[]", "- prefab: Existing\n  resources: ['PT_SeedRaspberry, 1']", null, null };
-        Assert((bool)read.Invoke(null, old), "Existing custom seed recipes still parse");
-        object entryWithoutSeed = ((IList)old[3].GetType().GetProperty("Cultivation", instance).GetValue(old[3]))[0];
-        Assert(Drop(entryWithoutSeed) == null &&
-               ((string[])entryWithoutSeed.GetType().GetProperty("Resources").GetValue(entryWithoutSeed)).Single() == "PT_SeedRaspberry, 1",
-            "A custom planting recipe without drop chances keeps its original ingredient and does not claim a seed roll");
+        object[] old = { "[]", "[]", "- prefab: UnmappedPlant\n  seedDropChance: 0, 1\n- prefab: Pickable_RoyalJelly\n" +
+            "- prefab: RaspberryBush\n  resources: ['MissingModItem, 7', 'unused tuple']\n- prefab: BlueberryBush\n  plantable: false\n", null, null };
+        Assert((bool)read.Invoke(null, old), "Unmapped species and obsolete cost tuples do not reject mapped species: " + old[4]);
+        var kept = (IList)old[3].GetType().GetProperty("Cultivation", instance).GetValue(old[3]);
+        Assert(kept.Count == 2 && HasDefaultChances(Drop(kept[0])) &&
+               (string)Drop(kept[0]).GetType().GetField("Item", instance).GetValue(Drop(kept[0])) == "GW_SeedRaspberry" &&
+               Drop(kept[1]) == null && !(bool)kept[1].GetType().GetProperty("Plantable").GetValue(kept[1]),
+            "Omitting plantable enables the mapped raspberry seed; explicit false leaves no blueberry drop");
     }
 
     private static void VerifyCultivationToggle(Assembly mod)
@@ -250,9 +246,9 @@ public static class CompatibilityProbe
                 "Client with setting off ignores recipes even when the previous full document arrives");
             setting.BoxedValue = Enum.Parse(toggle, "On");
             Assert((bool)parseSynced.Invoke(null, incoming) && Yaml(incoming[1]) == serverDocument &&
-                   serverDocument.Contains("Raspberry, 7") && serverDocument.Contains("seedDropChance:") &&
+                   !serverDocument.Contains("resources:") && serverDocument.Contains("seedDropChance:") &&
                    !serverDocument.Contains("GW_SeedRaspberry"),
-                "Re-enabling restores the same server costs and seed rules");
+                "Re-enabling restores the same server seed rules without sending obsolete costs");
         }
         finally { settingField.SetValue(null, originalSetting); }
     }
@@ -288,8 +284,8 @@ public static class CompatibilityProbe
                 "Without PE, cultivation recipes still normalize");
             object[] invalid = { pickables, plants, invalidCultivation, null, null };
             Assert(!(bool)parseFiles.Invoke(null, invalid), "Without PE, malformed cultivation is rejected");
-            Assert((bool)watchesFile.Invoke(null, new object[] { "cultivation.v2.yml" }) &&
-                   !(bool)watchesFile.Invoke(null, new object[] { "cultivation.yml" }), "Only the v2 cultivation filename triggers reloads");
+            Assert((bool)watchesFile.Invoke(null, new object[] { "cultivation.yml" }) &&
+                   !(bool)watchesFile.Invoke(null, new object[] { "cultivation.v2.yml" }), "Only the release cultivation filename triggers reloads");
             setActive.Invoke(null, new object[] { true });
             object[] ignored = { pickables, plants, invalidCultivation, null, null };
             Assert((bool)parseFiles.Invoke(null, ignored) && CountRecipes(ignored[3]) == 0,
@@ -297,7 +293,7 @@ public static class CompatibilityProbe
             string yaml = (string)ignored[3].GetType().GetProperty("Yaml", instanceFlags).GetValue(ignored[3]);
             Assert(yaml.Contains("BlueberryBush, 17") && yaml.Contains("Carrot, 100~200"),
                 "With PE, explicit Pickable and Plant time overrides are preserved");
-            Assert(!(bool)watchesFile.Invoke(null, new object[] { "cultivation.v2.yml" }) &&
+            Assert(!(bool)watchesFile.Invoke(null, new object[] { "cultivation.yml" }) &&
                    (bool)watchesFile.Invoke(null, new object[] { "pickables.yml" }) &&
                    (bool)watchesFile.Invoke(null, new object[] { "plants.yml" }), "With PE, only active growth files trigger reloads");
             object[] synced = { "pickables: []\nplants: []\ncultivation:\n- prefab: RaspberryBush\n  plantable: true\n  resources: []\n", null, null };

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx.Bootstrap;
+using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace Groundwork;
@@ -12,19 +13,31 @@ internal static class PlantationsSeedCompat
 {
     internal const string PluginGuid = "radamanto.Plantations";
     private static Action<string>? _warn;
+    private static ConfigFile? _config;
     private sealed class Species(string seed, Func<bool> enabled)
     {
         internal readonly string Seed = seed;
-        private bool _unavailable;
+        private bool _lastEnabled = enabled();
+        internal bool Unavailable { get; private set; }
 
         internal bool Enabled()
         {
-            if (_unavailable) return true;
-            try { return enabled(); }
+            if (Unavailable) return true;
+            try
+            {
+                bool current = enabled();
+                if (_lastEnabled != current)
+                {
+                    _lastEnabled = current;
+                    CultivationSystem.InvalidateSeedProviders();
+                }
+                return current;
+            }
             catch (Exception ex)
             {
-                _unavailable = true;
-                _warn?.Invoke($"Plantations setting for {Seed} became unavailable. Keeping its seed drops: {ex.GetBaseException().Message}");
+                Unavailable = true;
+                CultivationSystem.InvalidateSeedProviders();
+                _warn?.Invoke($"Plantations setting for {Seed} became unavailable. Skipping its cultivation recipe: {ex.GetBaseException().Message}");
                 return true;
             }
         }
@@ -37,13 +50,24 @@ internal static class PlantationsSeedCompat
     {
         if (!Chainloader.PluginInfos.TryGetValue(PluginGuid, out var plugin)) return;
         _warn = GroundworkPlugin.ModLogger.LogWarning;
-        try { Bind(plugin.Instance.GetType().Assembly); }
+        try
+        {
+            Bind(plugin.Instance.GetType().Assembly);
+            _config = plugin.Instance.Config;
+            _config.SettingChanged += OnSettingChanged;
+        }
         catch (Exception ex)
         {
             Shutdown();
             _unknown = true;
             GroundworkPlugin.ModLogger.LogWarning($"Plantations seed settings unavailable. Groundwork yields seed drops: {ex.GetBaseException().Message}");
         }
+    }
+
+    private static void OnSettingChanged(object sender, SettingChangedEventArgs args)
+    {
+        if (args.ChangedSetting.SettingType == typeof(bool))
+            foreach (var species in Vanilla.Values) species.Enabled();
     }
 
     internal static void Bind(Assembly assembly)
@@ -67,7 +91,6 @@ internal static class PlantationsSeedCompat
         foreach (object entry in entries)
         {
             var setting = (Func<bool>)enabled.GetValue(entry);
-            _ = setting(); // Settings must already be bound by the optional dependency.
             Vanilla.Add((string)source.GetValue(entry), new Species((string)seed.GetValue(entry), setting));
             Exclusive.Add((string)adult.GetValue(entry));
             Exclusive.Add((string)seedling.GetValue(entry));
@@ -80,17 +103,18 @@ internal static class PlantationsSeedCompat
         return !_unknown && !Exclusive.Contains(plant);
     }
 
-    // Only used when generating a new file. Its explicit resource rows remain administrator-owned.
-    internal static string? DefaultSeedIngredient(string plant, string groundworkSeed)
+    internal static string? PlantingSeed(string plant, string groundworkSeed)
     {
         if (_unknown) return null;
-        if (Vanilla.TryGetValue(plant, out var species) && species.Enabled()) return species.Seed;
+        if (Vanilla.TryGetValue(plant, out var species) && species.Enabled()) return species.Unavailable ? null : species.Seed;
         if (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CanCoordinateSeedDrops) return null;
         return groundworkSeed;
     }
 
     internal static void Shutdown()
     {
+        if (_config != null) _config.SettingChanged -= OnSettingChanged;
+        _config = null;
         Vanilla.Clear();
         Exclusive.Clear();
         _unknown = false;
