@@ -50,7 +50,7 @@ groundwork_skill_farming_foraging_respawn: "농사 레벨이 높을수록 대상
 groundwork_skill_farming_foraging_both: "농사 레벨이 높을수록 대상 채집물의 주변 수확 범위가 넓어지고 재생성 시간이 줄어듭니다."
 groundwork_skill_farming_foraging_crop_both: "농사 레벨이 높을수록 대상 채집물과 다 자란 작물의 주변 수확 범위가 넓어지고, 대상 채집물의 재생성 시간이 줄어듭니다."
 groundwork_skill_farming_bonus_yield: "대상 채집물은 농사 경험치와 추가 수확 판정에 농사 레벨을 사용할 수 있습니다."
-groundwork_skill_farming_beehive_capacity: "벌집은 설치자 또는 마지막 수확자의 농사 레벨을 기억해 최대 꿀 용량을 늘립니다."
+groundwork_skill_farming_beehive_capacity: "벌집의 최대 꿀 저장량은 설치하거나 꿀을 수확할 때 기록한 가장 높은 농사 레벨을 따릅니다."
 groundwork_mass_plant: "대량 심기"
 groundwork_mass_plant_locked: "대량 심기 잠김 (농사 스킬 {0}/{1})"
 groundwork_mass_plant_locked_short: "잠김 {0}/{1}"

@@ -740,13 +740,8 @@ internal static class BeehivePollinationSystem
             return;
         }
 
-        StoreTendedFarmingLevel(beehive, player);
+        StoreTendedFarmingLevel(beehive, player.GetSkillLevel(Skills.SkillType.Farming));
         RaiseFarmingSkillForHarvest(player, harvestedHoney);
-    }
-
-    private static void StoreTendedFarmingLevel(Beehive beehive, Player player)
-    {
-        StoreTendedFarmingLevel(beehive, Mathf.Clamp(player.GetSkillLevel(Skills.SkillType.Farming), 0f, 100f));
     }
 
     internal static void StoreTendedFarmingLevel(Beehive beehive, float farmingLevel)
@@ -757,7 +752,19 @@ internal static class BeehivePollinationSystem
             return;
         }
 
-        zdo.Set(TendedFarmingLevelKey, Mathf.Clamp(farmingLevel, 0f, 100f));
+        StoreHighestFarmingLevel(zdo, farmingLevel);
+    }
+
+    private static void StoreHighestFarmingLevel(ZDO zdo, float farmingLevel)
+    {
+        if (float.IsNaN(farmingLevel) || float.IsInfinity(farmingLevel)) return;
+
+        float level = Mathf.Clamp(farmingLevel, 0f, 100f);
+        float stored = zdo.GetFloat(TendedFarmingLevelKey, -1f);
+        if (!HarvestSkillSync.ValidLevel(stored) || level > stored)
+        {
+            zdo.Set(TendedFarmingLevelKey, level);
+        }
     }
 
     internal static void RaiseFarmingSkillForHarvest(Player player, int harvestedHoney)
@@ -784,7 +791,7 @@ internal static class BeehivePollinationSystem
             return;
         }
 
-        zdo.Set(TendedFarmingLevelKey, Mathf.Clamp(player.GetSkillLevel(Skills.SkillType.Farming), 0f, 100f));
+        StoreHighestFarmingLevel(zdo, player.GetSkillLevel(Skills.SkillType.Farming));
     }
 
     internal static int GetEffectiveMaxHoney(Beehive beehive, bool preserveStoredHoney = true)

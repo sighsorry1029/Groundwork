@@ -89,8 +89,8 @@ groundwork_skill_farming_foraging_both: "Höhere Landwirtschaft lässt dich geei
 groundwork_skill_farming_foraging_crop_both: "Höhere Landwirtschaft lässt dich geeignete Sammelobjekte und reife Feldfrüchte aus größerer Entfernung aufheben und verkürzt die Nachwachszeit der Sammelobjekte."
 # Eligible Pickables can use Farming for skill gain and bonus-yield rolls.
 groundwork_skill_farming_bonus_yield: "Beim Aufheben geeigneter Sammelobjekte steigt deine Landwirtschaft, und du hast Chance auf Bonusertrag."
-# Beehives remember the builder's or latest harvester's Farming level to increase honey capacity.
-groundwork_skill_farming_beehive_capacity: "Bienenstöcke merken sich die Landwirtschaftsstufe der Person, die sie gebaut oder zuletzt abgeerntet hat, und fassen damit mehr Honig."
+# Each hive's honey capacity uses the highest Farming level recorded when it was built or its honey was harvested.
+groundwork_skill_farming_beehive_capacity: "Für die Honigkapazität zählt die höchste Landwirtschaftsstufe, die beim Bau dieses Bienenstocks oder bei einer Honigernte an ihm erfasst wurde."
 # Mass Plant
 groundwork_mass_plant: "Massenpflanzung"
 # Mass Plant locked (Farming skill {0}/{1})

@@ -50,7 +50,7 @@ groundwork_skill_farming_foraging_respawn: "Higher Farming shortens respawn time
 groundwork_skill_farming_foraging_both: "Higher Farming extends nearby pickup range and shortens respawn time for eligible foraging targets."
 groundwork_skill_farming_foraging_crop_both: "Higher Farming extends nearby pickup range for eligible foraging targets and mature crops, and shortens foraging respawn time."
 groundwork_skill_farming_bonus_yield: "Eligible Pickables can use Farming for skill gain and bonus-yield rolls."
-groundwork_skill_farming_beehive_capacity: "Beehives remember the builder's or latest harvester's Farming level to increase honey capacity."
+groundwork_skill_farming_beehive_capacity: "Each hive's honey capacity uses the highest Farming level recorded when it was built or its honey was harvested."
 groundwork_mass_plant: "Mass Plant"
 groundwork_mass_plant_locked: "Mass Plant locked (Farming skill {0}/{1})"
 groundwork_mass_plant_locked_short: "Locked {0}/{1}"
