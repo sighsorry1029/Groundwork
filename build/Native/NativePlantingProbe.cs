@@ -953,6 +953,12 @@ public static class NativePlantingProbe
                 Check(Bill("Wood", 6), "Missing material produced a partial bill");
                 Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: {Coal: 7}\n");
                 Check(Bill("Coal", 7), "Flat soil cost did not apply");
+                var sync = compat.GetField("synced", Static).GetValue(null);
+                var published = sync.GetType().GetProperty("Value");
+                string accepted = (string)published.GetValue(sync);
+                Write("Cultivator: [unfinished");
+                Check(Bill("Coal", 7) && (string)published.GetValue(sync) == accepted,
+                    "A malformed live edit replaced the advertised soil prices for new peers");
                 Write("{}");
                 Check(Bill("Wood", 6), "Removing override did not restore live Cuisine cost");
             }

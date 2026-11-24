@@ -53,8 +53,8 @@ internal static partial class ValheimCuisineCompat
     {
         if (!Installed || !ZNet.instance) return;
         inWorld = true;
+        ApplySyncedCosts();
         if (ZNet.instance.IsServer()) ReloadFile();
-        else ApplySyncedCosts();
     }
 
     internal static void ReloadFile()
@@ -70,8 +70,8 @@ internal static partial class ValheimCuisineCompat
                 File.WriteAllText(path, reader.ReadToEnd());
             }
             string value = File.ReadAllText(path);
-            if (synced.Value == value) ApplySyncedCosts();
-            else synced.AssignLocalValue(value);
+            if (synced.Value != value && GroundworkConfigLoader.TryParseTerrainToolsYaml(value, out _, FileName))
+                synced.AssignLocalValue(value);
         }
         catch (IOException e) { GroundworkPlugin.ModLogger.LogWarning($"Could not read {FileName}: {e.Message}"); }
         catch (UnauthorizedAccessException e) { GroundworkPlugin.ModLogger.LogWarning($"Could not access {FileName}: {e.Message}"); }
@@ -79,8 +79,11 @@ internal static partial class ValheimCuisineCompat
 
     private static void ApplySyncedCosts()
     {
-        if (!inWorld || nativeRefresh == null ||
-            !GroundworkConfigLoader.TryParseTerrainToolsYaml(synced?.Value ?? "", out var rules, FileName)) return;
+        if (!inWorld || nativeRefresh == null || synced == null || !ZNet.instance) return;
+        // ServerSync saves LocalBaseValue immediately before applying the first
+        // received value. Before that, Value may belong to a previous local world.
+        if (!ZNet.instance.IsServer() && (GroundworkPlugin.ConfigSync.IsSourceOfTruth || synced.LocalBaseValue == null)) return;
+        if (!GroundworkConfigLoader.TryParseTerrainToolsYaml(synced.Value, out var rules, FileName)) return;
         bool hadCosts = costs.Count != 0;
         costs = rules!.Where(r => string.Equals(r.ToolPrefabName, "Cultivator", StringComparison.OrdinalIgnoreCase) &&
                                   Soils.Contains(r.PiecePrefabName) && r.HasCostOverride).ToArray();
