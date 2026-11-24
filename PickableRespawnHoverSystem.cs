@@ -52,7 +52,9 @@ internal static class PickableRespawnHoverSystem
             : 1f;
         AppendEffectHoverLines(
             ref hoverText,
-            timing.RemainingSeconds,
+            timing.RemainingSeconds <= 0f
+                ? GroundworkLocalization.Text("groundwork_forage_regrowth_pending", "Waiting for regrowth")
+                : GroundworkLocalization.FormatDuration(timing.RemainingSeconds),
             farmingMultiplier,
             pollinationMultiplier,
             rainMultiplier,
@@ -152,7 +154,7 @@ internal static class PickableRespawnHoverSystem
             : 1f;
         AppendEffectHoverLines(
             ref hoverText,
-            remainingSeconds,
+            GroundworkLocalization.FormatDuration(remainingSeconds),
             farmingMultiplier,
             pollinationMultiplier,
             rainMultiplier,
@@ -161,7 +163,7 @@ internal static class PickableRespawnHoverSystem
 
     private static void AppendEffectHoverLines(
         ref string hoverText,
-        float remainingSeconds,
+        string timeHint,
         float farmingMultiplier,
         float pollinationMultiplier,
         float rainMultiplier,
@@ -180,7 +182,7 @@ internal static class PickableRespawnHoverSystem
             }
         }
 
-        AppendLine(ref hoverText, Colorize(GroundworkLocalization.FormatDuration(remainingSeconds)));
+        AppendLine(ref hoverText, Colorize(timeHint));
     }
 
     private static void EnsurePickableName(Pickable pickable, ref string hoverText)

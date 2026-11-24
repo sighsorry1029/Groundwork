@@ -55,6 +55,7 @@ groundwork_beehive_status_paused_by_night: "die Bienen schlafen"
 groundwork_beehive_status_unknown: "unbekannt"
 # ready
 groundwork_time_ready: "bereit"
+groundwork_forage_regrowth_pending: "Warten auf Nachwachsen"
 # {0}s
 groundwork_time_seconds: "{0}s"
 # {0}m {1}s

@@ -593,8 +593,10 @@ public static class NativePlantingProbe
                 }
                 void UpdateBush() => AccessTools.DeclaredMethod(typeof(Pickable), "UpdateRespawn").Invoke(bush, null);
                 EmptyBush();
+                string pendingHint = Localization.instance.Localize("$groundwork_forage_regrowth_pending");
+                Check(bush.GetHoverText().Contains(pendingHint) && bush.GetPicked(), "Overdue forage did not report its pending regrowth check");
                 UpdateBush();
-                Check(!bush.GetPicked(), "Wild forage was blocked by soil depletion");
+                Check(!bush.GetPicked() && !bush.GetHoverText().Contains(pendingHint), "Ripe wild forage retained a pending regrowth hint");
                 State(bush).Set("Groundwork.Cultivation.Planted", true);
                 EmptyBush();
                 UpdateBush();
