@@ -111,6 +111,9 @@ internal static class PlantationsSeedCompat
         return groundworkSeed;
     }
 
+    internal static string? RegisteredSeed(string plant) =>
+        Vanilla.TryGetValue(plant, out var species) ? species.Seed : null;
+
     internal static void Shutdown()
     {
         if (_config != null) _config.SettingChanged -= OnSettingChanged;

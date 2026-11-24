@@ -474,6 +474,7 @@
     <Compile Include="FertilizerSystem.cs" />
     <Compile Include="FertilizerOwnership.cs" />
     <Compile Include="CultivationSystem.cs" />
+    <Compile Include="ForageSeedRefund.cs" />
     <Compile Include="CultivationPieceIcons.cs" />
     <Compile Include="CultivationSeedSystem.cs" />
     <Compile Include="GroundworkSeedItems.cs" />

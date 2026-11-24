@@ -82,7 +82,8 @@ public static class NativePlantingProbe
             ("CancelBeforeSecondUnitRetainsFirstOnly", PartialCancellation),
             ("CancelWhileAwaitingOwnerCreatesNoPlant", PendingCancellation),
             ("FertilizerHotbar", f => f.FertilizerHotbar()),
-            ("CultivationSeedRecipes", f => f.CultivationSeedRecipes())
+            ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
+            ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
         int passed = 0;
         foreach (var test in cases)
@@ -217,6 +218,8 @@ public static class NativePlantingProbe
         private Action<Action, Func<bool>, Action> execute;
         private float? oldRange;
         private bool remote;
+        private HashSet<long> participants;
+        private bool addedParticipant;
         private Plant plant;
         private Piece piece;
         private ItemDrop input;
@@ -310,7 +313,7 @@ public static class NativePlantingProbe
         {
             Vector3 position = point + Vector3.right * (4f + index * 3f);
             object pending = Activator.CreateInstance(pendingType, Instance | BindingFlags.Public, null,
-                new object[] { plant.m_name, false, position, Quaternion.identity }, null);
+                new object[] { plant ? plant.m_name : piece.name, !plant, position, Quaternion.identity }, null);
             bool committed = false;
             Action commit = () =>
             {
@@ -321,6 +324,7 @@ public static class NativePlantingProbe
                     "Cheated source provenance was not written before receipt and later PlacePiece callbacks");
                 receipt();
                 committed = true;
+                pendingType.GetField("MaterialCommitted", Instance).SetValue(pending, true);
             };
             pendingType.GetField("CommitMaterial", Instance).SetValue(pending, commit);
             pendingField.SetValue(null, pending);
@@ -397,6 +401,136 @@ public static class NativePlantingProbe
                 Check(Claimed(), "Omitted plantable and chances must restore the raspberry seed claim");
             }
             finally { System.IO.File.WriteAllText(path, original); }
+        }
+
+        internal IEnumerator ForageSeedRefunds()
+        {
+            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var toggle = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Return Planted Forage Seed")];
+            var initial = toggle.BoxedValue;
+            Check(initial.ToString() == "On", "Seed refunds should default to On");
+            var bush = ZNetScene.instance.GetPrefab("RaspberryBush");
+            piece = bush.GetComponent<Piece>();
+            plant = null;
+            input = piece.m_resources.Single().m_resItem;
+            string key = "Groundwork.Cultivation.PaidSeed";
+            int hash = input.name.GetStableHashCode();
+            int count = 0;
+            BepInEx.Configuration.ConfigEntry<bool> externalSeed = null;
+            if (Chainloader.PluginInfos.TryGetValue("radamanto.Plantations", out var plantations))
+                externalSeed = (BepInEx.Configuration.ConfigEntry<bool>)plantations.Instance.GetType()
+                    .GetField("CE_RD_RaspberryBush_VanillaSeedDropEnabled").GetValue(null);
+            bool previousProvider = externalSeed?.Value ?? false;
+            GameObject PlantFromBag()
+            {
+                Vector3 pos = point + Vector3.right * ++count;
+                var pending = Activator.CreateInstance(pendingType, Instance | BindingFlags.Public, null,
+                    new object[] { bush.name, true, pos, Quaternion.identity }, null);
+                pendingField.SetValue(null, pending);
+                creating = true;
+                try { Player.PlacePiece(piece, pos, Quaternion.identity, doAttack: false); }
+                finally { creating = false; pendingField.SetValue(null, null); TerrainModifier.SetTriggerOnPlaced(false); }
+                var created = (GameObject)pendingType.GetField("Created", Instance).GetValue(pending);
+                spawned.Add(created);
+                return created;
+            }
+            ItemDrop[] Drops() => UnityEngine.Object.FindObjectsByType<ItemDrop>(FindObjectsSortMode.None)
+                .Where(d => Utils.GetPrefabName(d.gameObject) == input.name && Vector3.Distance(d.transform.position, point) < 20f).ToArray();
+            var send = AccessTools.DeclaredMethod(typeof(ZDOMan), "SendDestroyed");
+            void Flush() => send.Invoke(ZDOMan.instance, null);
+            void Uproot(GameObject go)
+            {
+                go.GetComponent<Piece>().DropResources();
+                ZNetScene.instance.Destroy(go);
+                Flush();
+            }
+            try
+            {
+                Add(Bag, 2);
+                var first = PlantFromBag();
+                var second = PlantFromBag();
+                Check(State(first).GetInt(key) == 0 && State(second).GetInt(key) == 0, "Unpaid creation recorded a seed");
+                Player.ConsumeResources(piece.m_resources, 0);
+                Player.ConsumeResources(piece.m_resources, 0);
+                Check(State(first).GetInt(key) == hash && State(second).GetInt(key) == hash && Count() == 0, "Batch seed charges were not recorded");
+                var id = State(first).m_uid;
+                var saved = new ZPackage();
+                State(first).Serialize(saved);
+                Uproot(first);
+                var destroy = AccessTools.DeclaredMethod(typeof(ZDOMan), "HandleDestroyedZDO");
+                destroy.Invoke(ZDOMan.instance, new object[] { id });
+                // Simulate a late ZDOData replay after removal, including the original paid-seed receipt.
+                var recreate = AccessTools.DeclaredMethod(typeof(ZDOMan), "CreateNewZDO", new[] { typeof(ZDOID), typeof(Vector3), typeof(int) });
+                var replay = (ZDO)recreate.Invoke(ZDOMan.instance, new object[] { id, point, bush.name.GetStableHashCode() });
+                saved.SetPos(0);
+                replay.Deserialize(saved);
+                Check(replay.GetInt(key) == hash, "Replay fixture lost the serialized payment");
+                destroy.Invoke(ZDOMan.instance, new object[] { id });
+                Check(Drops().Length == 1 && Drops()[0].m_itemData.m_stack == 1, "Repeated removal did not return exactly one seed");
+                toggle.BoxedValue = Enum.Parse(initial.GetType(), "Off");
+                Uproot(second);
+                Check(Drops().Length == 1, "Turning refunds off at removal still paid a seed");
+
+                Add(Box, 1, cheated: true);
+                var result = Request(1, (index, receipt) => Create(index, receipt));
+                yield return result.Wait();
+                var chestPlant = Outputs.Single();
+                Check(result.Count == 1 && Count() == 0 && State(chestPlant).GetInt(key) == hash,
+                    "Planting while refunds were off did not retain the paid chest seed");
+                toggle.BoxedValue = initial;
+                if (externalSeed != null)
+                {
+                    externalSeed.Value = !previousProvider;
+                    float deadline = Time.realtimeSinceStartup + 5f;
+                    while (piece.m_resources[0].m_resItem == input && Time.realtimeSinceStartup < deadline)
+                        yield return new WaitForSecondsRealtime(0.1f);
+                    Check(piece.m_resources[0].m_resItem != input, "Plantations did not switch seed providers");
+                }
+                var damage = chestPlant.GetComponent<Destructible>();
+                Check(damage, "RaspberryBush is missing its vanilla damage handler");
+                damage.DestroyNow();
+                Flush();
+                Check(Drops().Length == 2 && (PlayerProfile.s_bypassCheatChecks || Drops().Any(d => d.m_itemData.m_cheated)),
+                    "Damage destruction lost the seed or its cheated provenance");
+
+                Uproot(Spawn(bush, point));
+                var unpaid = PlantFromBag();
+                Player.ConsumeResources(piece.m_resources, 0);
+                Uproot(unpaid);
+                Check(Drops().Length == 2, "Wild or unpaid forage produced a refund");
+
+                // Exercise the original client send/flush methods with controlled pending updates.
+                // The isolated server has no second peer, so this checks queue ordering only.
+                var manager = ZDOMan.instance;
+                var server = AccessTools.DeclaredField(typeof(ZNet), "m_isServer");
+                var changes = (HashSet<ZDOID>)AccessTools.DeclaredField(typeof(ZDOMan), "m_clientChangeQueue").GetValue(manager);
+                var waiting = State(Spawn(bush, point));
+                var ready = State(Spawn(bush, point));
+                var waitingId = waiting.m_uid;
+                var readyId = ready.m_uid;
+                waiting.Set(key, hash);
+                ready.Set(key, hash);
+                manager.DestroyZDO(waiting);
+                manager.DestroyZDO(ready);
+                changes.Add(waitingId);
+                server.SetValue(ZNet.instance, false);
+                try
+                {
+                    Flush();
+                    Check(manager.GetZDO(waitingId) != null && manager.GetZDO(readyId) == null,
+                        "Client sent an unsynced refund before its state or blocked an unrelated deletion");
+                    changes.Remove(waitingId);
+                    AccessTools.DeclaredMethod(typeof(ZDOMan), "FlushClientObjects").Invoke(manager, null);
+                    Check(manager.GetZDO(waitingId) == null, "Client logout lost a pending, replicated removal");
+                }
+                finally { server.SetValue(ZNet.instance, true); changes.Remove(waitingId); }
+            }
+            finally
+            {
+                toggle.BoxedValue = initial;
+                if (externalSeed != null) externalSeed.Value = previousProvider;
+                spawned.AddRange(Drops().Select(drop => drop.gameObject));
+            }
         }
 
         internal IEnumerator FertilizerHotbar()
@@ -530,9 +664,15 @@ public static class NativePlantingProbe
 
         internal void RemoteOwner()
         {
-            var ranges = (Dictionary<long, float>)authority.GetField("PeerRanges", Static).GetValue(null);
-            if (ranges.TryGetValue(UnresponsiveOwner, out float previous)) oldRange = previous;
-            ranges[UnresponsiveOwner] = (float)catalog.GetProperty("Range", Static).GetValue(null);
+            participants = (HashSet<long>)authority.GetField("Participants", Static)?.GetValue(null);
+            if (participants != null)
+                addedParticipant = participants.Add(UnresponsiveOwner);
+            else
+            {
+                var ranges = (Dictionary<long, float>)authority.GetField("PeerRanges", Static).GetValue(null);
+                if (ranges.TryGetValue(UnresponsiveOwner, out float previous)) oldRange = previous;
+                ranges[UnresponsiveOwner] = (float)catalog.GetProperty("Range", Static).GetValue(null);
+            }
             remote = true;
             State(Chest).SetOwner(UnresponsiveOwner);
             Invalidate();
@@ -558,7 +698,8 @@ public static class NativePlantingProbe
                 }
                 ZNetScene.instance.Destroy(spawned[i]);
             }
-            if (remote)
+            if (addedParticipant) participants.Remove(UnresponsiveOwner);
+            if (remote && participants == null)
             {
                 var ranges = (Dictionary<long, float>)authority.GetField("PeerRanges", Static).GetValue(null);
                 if (oldRange.HasValue) ranges[UnresponsiveOwner] = oldRange.Value;

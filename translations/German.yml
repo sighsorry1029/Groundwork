@@ -1,4 +1,4 @@
-# Plant an empty forage target and wait for it to regrow. Uprooting returns no materials.
+# Plant an empty forage target and wait for it to regrow.
 groundwork_item_gw_seedraspberry: "Himbeersamen"
 groundwork_item_gw_seedblueberry: "Heidelbeersamen"
 groundwork_item_gw_seedcloudberry: "Moltebeersamen"
@@ -12,7 +12,7 @@ groundwork_item_gw_sporesmokepuff: "Rauchpilzspore"
 groundwork_item_gw_sporefiddlehead: "Farnspore"
 groundwork_item_seed_description: "Ein Samen zum Pflanzen mit dem Kultivator."
 groundwork_item_spore_description: "Eine Spore zum Pflanzen mit dem Kultivator."
-groundwork_cultivation_description: "Pflanze ein leeres Sammelobjekt und warte, bis es nachwächst. Ausreißen gibt keine Materialien zurück."
+groundwork_cultivation_description: "Pflanze ein leeres Sammelobjekt und warte, bis es nachwächst."
 # {0} ({1} {2}/{3})
 groundwork_beehive_header: "{0} ({1} {2}/{3})"
 # {0} ({1} {2}/{3}, Max +{4})

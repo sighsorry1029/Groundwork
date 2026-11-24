@@ -46,7 +46,7 @@ Each successful harvest rolls once for one world item, including scythe and area
 
 **With Plantations**, its enabled vanilla seed drop takes priority per species. Groundwork uses one of that same Plantations seed as the planting cost. Changing the species' seed setting updates the recipe automatically. Plantations adults keep their own drops. A species whose seed provider cannot be verified or whose seed item is missing receives no Groundwork recipe.
 
-New plantings start empty and must regrow before the first harvest. Uprooting returns no materials. Existing plantings keep their harvested visuals and can still regrow after their recipe is disabled.
+New plantings start empty and must regrow before the first harvest. **Return Planted Forage Seed** under `4 - Plants and Foraging` defaults to `On`. When a planted forage is uprooted or destroyed, one seed or spore of the kind paid for drops at its location. The host's setting at removal time applies, even if the planting recipe has since been disabled. Wild forage, free placements and plantings from builds that did not record the seed cost give no refund. Ordinary harvests still use the configured drop chances.
 
 **With PlantEverything**, Groundwork skips this file, including generation. PlantEverything manages its own bushes and mushrooms. Groundwork's grid and mass planting still work for ordinary crops and saplings. Switching PlantEverything on or off in an existing world does not migrate earlier plantings.
 

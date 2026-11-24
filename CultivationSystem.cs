@@ -13,7 +13,7 @@ namespace Groundwork;
 internal static class CultivationSystem
 {
     private const string PieceDescription = "$groundwork_cultivation_description";
-    private static readonly int PlantedKey = "Groundwork.Cultivation.Planted".GetStableHashCode();
+    internal static readonly int PlantedKey = "Groundwork.Cultivation.Planted".GetStableHashCode();
     private static readonly MethodInfo? UpdateKnownRecipes = AccessTools.Method(typeof(Player), "UpdateKnownRecipesList");
     private static readonly MethodInfo? UpdateAvailablePieces = AccessTools.Method(typeof(Player), "UpdateAvailablePiecesList");
     private static readonly FieldInfo? PickedTimeField = AccessTools.Field(typeof(Pickable), "m_pickedTime");
@@ -281,6 +281,7 @@ internal static class CultivationSystem
         }
 
         view.GetZDO().Set(PlantedKey, true);
+        ForageSeedRefund.TrackPlacement(player, piece, view.GetZDO(), Registrations[PrefabName(piece)].Piece.m_resources);
         FarmingSkillSystem.RememberCultivationPlanter(pickable, player);
         // Ordinary state transition starts the first cycle now, without dropping any items.
         view.InvokeRPC(ZNetView.Everybody, "RPC_SetPicked", true);
@@ -339,6 +340,7 @@ internal static class CultivationSystem
 
     internal static void Shutdown()
     {
+        ForageSeedRefund.ClearPayments();
         CultivationSeedSystem.ClearRules();
         RestoreRegistrations(preservePlanted: false);
         CultivationPieceIcons.Shutdown();
@@ -841,6 +843,22 @@ internal static class CultivationSystem
     }
 
     private const string DefaultChances = "0.01, 0.0025";
+    internal static GameObject? ResolveRefundSeed(int plantHash, int seedHash, ObjectDB db, ZNetScene scene)
+    {
+        string? plant = scene.GetPrefab(plantHash)?.name;
+        foreach (var recipe in DefaultRecipes)
+        {
+            if (recipe.Plant != plant) continue;
+            if (recipe.Seed.GetStableHashCode() == seedHash)
+                return GroundworkSeedItems.Resolve(recipe.Seed, db, scene);
+            string? external = PlantationsSeedCompat.RegisteredSeed(plant);
+            if (external == null || external.GetStableHashCode() != seedHash) return null;
+            GameObject? prefab = db.GetItemPrefab(seedHash);
+            return prefab != null && prefab == scene.GetPrefab(seedHash) && prefab.name == external &&
+                   prefab.GetComponent<ItemDrop>() != null && prefab.GetComponent<ZNetView>() != null ? prefab : null;
+        }
+        return null;
+    }
     private static readonly (string Plant, string Seed, int Spacing)[] DefaultRecipes =
     [
         ("RaspberryBush", "GW_SeedRaspberry", 2),
@@ -861,7 +879,7 @@ internal static class CultivationSystem
         List<string> sections =
         [
             "# Edit on the server (single-player: edit locally).\n" +
-            "# Each planting costs one matching seed or spore and starts empty. Uprooting gives nothing.\n" +
+            "# Each planting costs one matching seed or spore and starts empty. See Return Planted Forage Seed in the server config.\n" +
             "# Omit plantable to enable planting and seed drops. Set it to false to turn both off.\n" +
             $"# Optional seedDropChance: {DefaultChances} (wild, planted; before the Farming multiplier).\n" +
             "# Respawn times and Farming settings: pickables.yml."

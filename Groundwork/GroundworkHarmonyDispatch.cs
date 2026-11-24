@@ -53,8 +53,9 @@ internal static class PlayerUpdateGroundworkPatch
         }
     }
 
-    private static void Finalizer()
+    private static void Finalizer(Player __instance)
     {
+        ForageSeedRefund.EndPlayerUpdate(__instance);
         MassPlantingSystem.ClearPlayerUpdateInput();
     }
 }
