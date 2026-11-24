@@ -289,12 +289,7 @@ internal static class TerrainToolRangeSystem
                 "{0} + {1} : adjust terrain range",
                 shortcut,
                 GroundworkInputIcons.MouseWheel);
-        string rangeInfo = rangeHint + "\n" +
-                           GroundworkLocalization.Format(
-                               "groundwork_terrain_current_range",
-                               "Current range: {0}m",
-                               FormatRange(range));
-        rangeInfo = $"{rangeInfo}\n{FormatPreviewToggleHint()}";
+        string rangeInfo = $"{FormatPreviewToggleHint()}\n{rangeHint} ({FormatRange(range)}m)";
         piece.m_description = string.IsNullOrWhiteSpace(piece.m_description)
             ? rangeInfo
             : $"{piece.m_description}\n{rangeInfo}";

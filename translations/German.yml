@@ -123,8 +123,6 @@ groundwork_resource_durability: "Haltbarkeit"
 groundwork_terrain_range_hotkey_unbound: "Die Taste zum Anpassen der Geländereichweite ist nicht belegt."
 # {0} + {1} : adjust terrain range
 groundwork_terrain_range_adjust_hint: "{0} + {1} : Geländereichweite anpassen"
-# Current range: {0}m
-groundwork_terrain_current_range: "Aktuelle Reichweite: {0}m"
 # Uses your standing height by default.\nShift+Click to use the aimed ground height instead.
 groundwork_terrain_aim_height_hint: "Standardmäßig gilt deine Standhöhe.\nUmschalt+Klick nimmt stattdessen die anvisierte Bodenhöhe."
 # Preview toggle hotkey is unbound
