@@ -39,7 +39,7 @@ internal static class TerrainToolRangeSystem
     private static readonly ConditionalWeakTable<ObjectDB, ObjectDbState> ObjectDbStates = new();
     private static readonly Dictionary<Piece, TerrainToolRule> RulesByPiece = new();
     private static readonly Dictionary<Piece, TerrainToolRule> CuisineRules = new();
-    private static readonly Dictionary<TerrainOp.Settings, TerrainToolRule> CuisineBrushes = new();
+    private static readonly HashSet<TerrainOp.Settings> CuisineBrushes = new();
     private static readonly Dictionary<string, List<NormalizedTerrainToolConfig>> RuleConfigsByTool = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, float> CurrentRanges = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<Player, PendingPlacementCost> PendingPlacementCosts = new();
@@ -588,11 +588,13 @@ internal static class TerrainToolRangeSystem
     internal static TerrainAlternativeCost? AlternativesFor(Piece? piece) =>
         piece && TryRule(piece!, out var rule) ? rule.Alternatives : null;
 
-    internal static void SetCuisineRule(NormalizedTerrainToolConfig config, Piece piece, float nativeRadius, Piece.Requirement[] rows)
+    internal static void SetCuisineRule(NormalizedTerrainToolConfig config, Piece piece, float nativeRadius,
+        Piece.Requirement[] rows, TerrainOp.Settings? brush)
     {
+        if (brush != null) CuisineBrushes.Add(brush);
+        if (!config.RangeEnabled && !config.HasCostOverride) return;
         var rule = TerrainToolRule.Create(config, piece, nativeRadius, rows);
         CuisineRules[piece] = rule;
-        if (piece.GetComponent<TerrainOp>()?.m_settings is { } settings) CuisineBrushes[settings] = rule;
         if (CurrentRanges.TryGetValue(rule.Id, out float range)) CurrentRanges[rule.Id] = Mathf.Clamp(range, rule.MinRange, rule.MaxRange);
         ApplyCurrentCostToPiece(rule);
     }
@@ -609,10 +611,10 @@ internal static class TerrainToolRangeSystem
         CuisineBrushes.Clear();
     }
 
+    // The placer commits Cuisine's marker and pays under its current synced rule. A terrain owner
+    // may receive the corresponding paint after a YAML reload. Retain that issued footprint.
     internal static bool AcceptsPaintRadius(TerrainOp.Settings settings, float radius) =>
-        !CuisineBrushes.TryGetValue(settings, out var rule) ||
-        (rule.RangeEnabled ? radius >= rule.MinRange - 0.001f && radius <= rule.MaxRange + 0.001f :
-            Mathf.Approximately(settings.m_paintRadius, radius));
+        !CuisineBrushes.Contains(settings) || (radius >= 1f - 0.001f && radius <= ValheimCuisineCompat.MaxBrushRadius + 0.001f);
 
     internal static void TakeCuisineFootprint(string prefab, ref Vector3 position, ref float radius)
     {

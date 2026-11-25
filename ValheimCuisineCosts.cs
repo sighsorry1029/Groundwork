@@ -112,10 +112,11 @@ internal static partial class ValheimCuisineCompat
             }
             var paint = piece.GetComponent<TerrainOp>()?.m_settings;
             float native = soilRadius?.Invoke() ?? 0f;
-            bool preview = soilPrefabName != null && paint?.m_paintCleared == true &&
+            bool supportedBrush = soilPrefabName != null && paint?.m_paintCleared == true &&
                 paint.m_paintType == TerrainModifier.PaintType.Cultivate && Mathf.Approximately(native, paint.m_paintRadius) &&
-                native >= 1f && native <= MaxBrushRadius && (entry?.HasRangeEnabled != true || entry.RangeEnabled);
-            if (!preview && !hasCost) continue;
+                native >= 1f && native <= MaxBrushRadius;
+            if (!supportedBrush && !hasCost) continue;
+            bool preview = supportedBrush && (entry?.HasRangeEnabled != true || entry.RangeEnabled);
             bool adjustable = preview && entry?.RangeEnabled == true;
             float min = adjustable ? Bound(entry!.MinRange, 1f) : native;
             float max = adjustable ? Mathf.Max(min, entry!.HasMaxRange ? Bound(entry.MaxRange, native) : MaxBrushRadius) : native;
@@ -123,11 +124,11 @@ internal static partial class ValheimCuisineCompat
             {
                 ToolPrefabName = "Cultivator", PiecePrefabName = name, RangeEnabled = preview,
                 MinRange = min, MaxRange = max, DefaultRange = adjustable ? Bound(entry!.DefaultRange, native) : native,
-                UseAlternativeCost = hasCost && entry!.UseAlternativeCost,
+                HasCostOverride = hasCost, UseAlternativeCost = hasCost && entry!.UseAlternativeCost,
                 MaterialCostFactor = Factor(entry?.MaterialCostFactor), StaminaCostFactor = Factor(entry?.StaminaCostFactor),
                 DurabilityFactor = Factor(entry?.DurabilityFactor)
             };
-            TerrainToolRangeSystem.SetCuisineRule(config, piece, native, rows);
+            TerrainToolRangeSystem.SetCuisineRule(config, piece, native, rows, supportedBrush ? paint : null);
         }
     }
 

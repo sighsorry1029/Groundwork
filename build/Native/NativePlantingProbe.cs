@@ -1207,6 +1207,9 @@ public static class NativePlantingProbe
                         "Cuisine brush wire range validation or shared prefab isolation failed");
                     Check(Mathf.Approximately(painted, wide) && Mathf.Approximately(markerAt.x, center.x) &&
                         Mathf.Approximately(markerAt.z, center.z), "Terrain compiler radius or painted texel center diverged from marker");
+                    Write("Cultivator:\n  VC_Soil_Fertilized:\n    range: {enabled: false}\n");
+                    Check(RoundTrip(wide) != null && RoundTrip(9f) == null && RoundTrip(nativeRadius) != null && !ReadHud().Contains(previewHint),
+                        "A delayed paid stroke must match its marker across reload; new strokes must use the native brush");
                     Write("{}");
                     AccessTools.DeclaredMethod(markerType, "Load").Invoke(markers[0], null);
                     Check(Mathf.Approximately(state.GetFloat("VC_SoilRadius", -1f), wide) &&

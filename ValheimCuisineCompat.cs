@@ -13,7 +13,7 @@ internal static partial class ValheimCuisineCompat
     internal static bool Installed { get; private set; }
     private static Func<Vector3, string, bool>? canPlant, ignoreBiome;
     private static Func<float>? soilRadius;
-    private const float MaxBrushRadius = 8f;
+    internal const float MaxBrushRadius = 8f;
     private static FieldInfo? soilPrefabName;
     internal static bool PlantingAvailable => !Installed || canPlant != null;
     // Existing markers retain their saved radius even if a server later reduces its brush limits.
