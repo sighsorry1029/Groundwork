@@ -136,7 +136,11 @@ public class GroundworkPlugin : BaseUnityPlugin
         CultivationSystem.RefreshPlantingAvailability();
     }
 
-    private void LateUpdate() => SoilDepletion.Flush();
+    private void LateUpdate()
+    {
+        SoilDepletion.Flush();
+        if (ValheimCuisineCompat.Installed) CuisineSoilOverlay.Flush();
+    }
 
     public void OnDestroy()
     {

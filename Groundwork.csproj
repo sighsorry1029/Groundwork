@@ -475,6 +475,7 @@
     <Compile Include="SoilDepletion.cs" />
     <Compile Include="ValheimCuisineCompat.cs" />
     <Compile Include="ValheimCuisineCosts.cs" />
+    <Compile Include="CuisineSoilOverlay.cs" />
     <Compile Include="FertilizerOwnership.cs" />
     <Compile Include="CultivationSystem.cs" />
     <Compile Include="ForageSeedRefund.cs" />

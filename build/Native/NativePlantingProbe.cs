@@ -87,6 +87,7 @@ public static class NativePlantingProbe
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("TerrainAlternativeCosts", f => f.TerrainAlternativeCosts()),
             ("CuisineSoils", f => f.CuisineSoils()),
+            ("CuisineOverlayGeometry", f => f.CuisineOverlayGeometry()),
             ("AdaptivePieceDescription", f => f.AdaptivePieceDescription()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
@@ -95,7 +96,7 @@ public static class NativePlantingProbe
         bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
         {
-            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils" && test.Name != "AdaptivePieceDescription") continue;
+            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils" && test.Name != "AdaptivePieceDescription" && test.Name != "CuisineOverlayGeometry") continue;
             if (test.Name == "CuisineSoils" && !Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine")) continue;
             Fixture fixture = null;
             IEnumerator steps = null;
@@ -857,6 +858,92 @@ public static class NativePlantingProbe
                 Check(!bush.GetPicked() && !map.IsCultivated(position), "Re-tilled forage did not ripen and consume soil");
             }
             finally { setting.BoxedValue = previous; }
+            yield break;
+        }
+
+        internal IEnumerator CuisineOverlayGeometry()
+        {
+            var assembly = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.GetType().Assembly;
+            var fit = assembly.GetType("Groundwork.CuisineSoilOverlay", true).GetMethod("Fit", Static);
+            Vector3 zone = ZoneSystem.GetZonePos(ZoneSystem.GetZone(point + new Vector3(160f, 0f, 0f)));
+            var map = Heightmap.FindHeightmap(zone);
+            if (!map) map = Spawn(ZoneSystem.instance.m_zonePrefab, zone).GetComponentInChildren<Heightmap>();
+            map.Poke();
+            var paint = map.GetPaintMask();
+            int mid = map.m_width / 2;
+            float scale = map.m_scale, height = map.GetHeight(mid, mid);
+            var center = map.transform.position + new Vector3(0.19f * scale, height + 1f, 0.21f * scale);
+            float radius = 2.1f * scale;
+            var previousHeight = new float[9, 9];
+            var previousPaint = new Color[9, 9];
+            var recook = AccessTools.DeclaredMethod(typeof(Heightmap), "RebuildCollisionMesh");
+            var mesh = new Mesh();
+            for (int z = -4; z <= 4; z++)
+            for (int x = -4; x <= 4; x++)
+            {
+                previousHeight[x + 4, z + 4] = map.GetHeight(mid + x, mid + z);
+                previousPaint[x + 4, z + 4] = paint.GetPixel(mid + x, mid + z);
+            }
+            float SurfaceArea()
+            {
+                Check((bool)fit.Invoke(null, new object[] { mesh, center, radius }), "Cuisine mesh builder did not use the loaded terrain");
+                var vertices = mesh.vertices;
+                var indices = mesh.triangles;
+                Check(indices.Length > 0 && mesh.uv.Length == vertices.Length && mesh.colors32.Length == vertices.Length,
+                    "Cuisine mesh has no visible geometry, UV or edge alpha");
+                float area = 0f;
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    var a = vertices[indices[i]];
+                    var b = vertices[indices[i + 1]];
+                    var c = vertices[indices[i + 2]];
+                    float projected = Vector3.Cross(b - a, c - a).y * 0.5f;
+                    if (Mathf.Abs(projected) < 0.000001f) continue;
+                    var local = (a + b + c) / 3f;
+                    Vector3 world = center + local;
+                    Check(projected > 0f && local.x * local.x + local.z * local.z <= radius * radius + 0.001f &&
+                        map.IsCultivated(world), "Cuisine overlay crossed its disc, wound backwards, or covered an exhausted texel");
+                    // Raycast the game's recooked collider: a bilinear quad on this
+                    // checkerboard fails even if all four corner heights are correct.
+                    Check(ZoneSystem.instance.GetGroundHeight(world, out float ground) &&
+                        world.y >= ground - 0.002f && world.y <= ground + 0.06f,
+                        $"Cuisine overlay cut through or floated above terrain at {world}, ground {ground}");
+                    area += projected;
+                }
+                return area;
+            }
+            try
+            {
+                for (int z = -4; z <= 4; z++)
+                for (int x = -4; x <= 4; x++)
+                {
+                    map.SetHeight(mid + x, mid + z, height + (((x + z) & 1) == 0 ? 0f : 1.5f));
+                    paint.SetPixel(mid + x, mid + z, Color.green);
+                }
+                paint.Apply();
+                recook.Invoke(map, null);
+                float full = SurfaceArea();
+                Check(full > Mathf.PI * radius * radius * 0.98f, "Cuisine overlay left holes inside a cultivated disc");
+                paint.SetPixel(mid, mid, new Color(0.6f, 127f / 255f, 0f, 1f));
+                paint.Apply();
+                float spent = SurfaceArea();
+                Check(Mathf.Abs(full - spent - scale * scale) < 0.01f, "A spent paint texel did not remove exactly its own area");
+                paint.SetPixel(mid, mid, Color.green);
+                paint.Apply();
+                Check(Mathf.Abs(SurfaceArea() - full) < 0.01f, "Re-cultivation did not restore the missing texture");
+            }
+            finally
+            {
+                for (int z = -4; z <= 4; z++)
+                for (int x = -4; x <= 4; x++)
+                {
+                    map.SetHeight(mid + x, mid + z, previousHeight[x + 4, z + 4]);
+                    paint.SetPixel(mid + x, mid + z, previousPaint[x + 4, z + 4]);
+                }
+                paint.Apply();
+                recook.Invoke(map, null);
+                UnityEngine.Object.Destroy(mesh);
+            }
             yield break;
         }
 

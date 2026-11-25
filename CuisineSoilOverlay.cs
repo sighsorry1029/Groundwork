@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Groundwork;
+
+// Cuisine owns the marker, material and mesh lifetime. Only the mesh surface
+// changes; the actual terrain paint and soil effects continue to use game data.
+internal static class CuisineSoilOverlay
+{
+    private sealed class View(Component marker, Mesh mesh, MeshRenderer renderer, float radius, long placed)
+    {
+        internal readonly Component Marker = marker;
+        internal readonly Mesh Mesh = mesh;
+        internal readonly MeshRenderer Renderer = renderer;
+        internal readonly float Radius = radius;
+        internal readonly long Placed = placed;
+    }
+
+    private static readonly Dictionary<Component, View> Views = new();
+    private static readonly HashSet<Component> Scheduled = new();
+    private static readonly List<Component> Pending = new();
+    private static int nextPending;
+    private static readonly List<View> Ordered = new();
+    private static PropertyInfo? radiusProperty, timeProperty;
+    private static MethodInfo? nativeRebuild;
+    private static bool orderDirty;
+    private static float nextWarning;
+
+    internal static void Install(Harmony harmony, Assembly assembly)
+    {
+        try
+        {
+            var type = assembly.GetType("ValheimCuisine.SoilMarker", true)!;
+            var disc = AccessTools.DeclaredMethod(type, "BuildDiscMesh", [typeof(Vector3), typeof(float)]);
+            var rebuild = AccessTools.DeclaredMethod(type, "RebuildOverlay", Type.EmptyTypes);
+            var destroy = AccessTools.DeclaredMethod(type, "DestroyOverlay", Type.EmptyTypes);
+            var overlayField = AccessTools.DeclaredField(type, "_overlay");
+            radiusProperty = AccessTools.DeclaredProperty(type, "Radius");
+            timeProperty = AccessTools.DeclaredProperty(type, "PlacedTicks");
+            if (disc == null || disc.ReturnType != typeof(Mesh) || !disc.IsStatic || rebuild == null || destroy == null ||
+                overlayField?.FieldType != typeof(GameObject) || radiusProperty?.PropertyType != typeof(float) ||
+                timeProperty?.PropertyType != typeof(long) || !PatchProcessor.GetOriginalInstructions(rebuild).Any(i => i.Calls(disc)) ||
+                !PatchProcessor.GetOriginalInstructions(rebuild).Any(i => i.Calls(destroy)))
+                throw new MissingMethodException("Cuisine marker overlay creation");
+            // Install tracking first. A failed contract leaves native mesh generation intact.
+            harmony.Patch(destroy, prefix: Hook(nameof(Forget)));
+            harmony.Patch(rebuild, postfix: Hook(nameof(Track)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Heightmap), nameof(Heightmap.Regenerate)),
+                postfix: Hook(nameof(TerrainChanged)));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Heightmap), "OnDestroy"), prefix: Hook(nameof(TerrainChanged)));
+            harmony.Patch(disc, prefix: Hook(nameof(CreateDisc)));
+            nativeRebuild = rebuild;
+        }
+        catch (Exception e) { GroundworkPlugin.ModLogger.LogWarning($"Cuisine soil visuals unavailable: {e.GetBaseException().Message}"); }
+    }
+
+    private static HarmonyMethod Hook(string name) => new(typeof(CuisineSoilOverlay), name);
+
+    private static bool CreateDisc(Vector3 __0, float __1, ref Mesh __result)
+    {
+        if (nativeRebuild == null || !Supported(__1)) return true;
+        Mesh? mesh = null;
+        try
+        {
+            mesh = new Mesh { name = "VC_SoilDisc" };
+            if (Fit(mesh, __0, __1)) { __result = mesh; return false; }
+        }
+        catch (Exception e) { Warn(e); }
+        if (mesh) UnityEngine.Object.Destroy(mesh);
+        return true;
+    }
+
+    // Fall back to Cuisine's own disc for foreign/corrupt radii outside our mesh budget.
+    private static bool Supported(float radius) => radius >= 1f && radius <= 8f;
+
+    private static void Track(Component __instance, GameObject? ____overlay)
+    {
+        if (nativeRebuild == null || !____overlay || !____overlay!.TryGetComponent<MeshFilter>(out var filter) ||
+            !filter.sharedMesh || !____overlay.TryGetComponent<MeshRenderer>(out var renderer)) return;
+        var radius = (float)radiusProperty!.GetValue(__instance)!;
+        if (!Supported(radius)) return;
+        Views[__instance] = new View(__instance, filter.sharedMesh, renderer, radius, (long)timeProperty!.GetValue(__instance)!);
+        orderDirty = true;
+    }
+
+    private static void Forget(Component __instance)
+    {
+        if (Views.Remove(__instance)) orderDirty = true;
+    }
+
+    private static void TerrainChanged(Heightmap __instance)
+    {
+        if (Views.Count == 0 || __instance.IsDistantLod) return;
+        foreach (var view in Views.Values)
+            if (view.Marker && __instance.IsPointInside(view.Marker.transform.position, view.Radius) && Scheduled.Add(view.Marker))
+                Pending.Add(view.Marker);
+    }
+
+    internal static void Flush()
+    {
+        if (orderDirty)
+        {
+            orderDirty = false;
+            Ordered.AddRange(Views.Values);
+            // Cuisine's FindAt chooses the newest overlapping marker.
+            Ordered.Sort((a, b) => a.Placed != b.Placed ? a.Placed.CompareTo(b.Placed) :
+                b.Marker.GetInstanceID().CompareTo(a.Marker.GetInstanceID()));
+            for (int i = 0; i < Ordered.Count; i++)
+                if (Ordered[i].Renderer) Ordered[i].Renderer.sortingOrder = Math.Min(i, short.MaxValue);
+            Ordered.Clear();
+        }
+        for (int i = 0; i < 6 && nextPending < Pending.Count; i++)
+        {
+            var marker = Pending[nextPending++];
+            Scheduled.Remove(marker);
+            if (!marker || !Views.TryGetValue(marker, out var view) || !view.Mesh) continue;
+            try { Fit(view.Mesh, marker.transform.position, view.Radius); }
+            catch (Exception e) { Warn(e); }
+        }
+        if (nextPending != 0 && nextPending * 2 >= Pending.Count)
+        {
+            Pending.RemoveRange(0, nextPending);
+            nextPending = 0;
+        }
+    }
+
+    internal static void Clear()
+    {
+        var rebuild = nativeRebuild;
+        nativeRebuild = null;
+        var markers = Views.Keys.ToArray();
+        Views.Clear();
+        Maps.Clear();
+        Pending.Clear();
+        nextPending = 0;
+        Scheduled.Clear();
+        Ordered.Clear();
+        orderDirty = false;
+        // The plugin unpatches first. Give a still-live Cuisine client its original visuals back.
+        if (rebuild != null)
+            foreach (var marker in markers)
+                if (marker) try { rebuild.Invoke(marker, null); } catch (Exception e) { Warn(e); }
+        radiusProperty = timeProperty = null;
+    }
+
+    private static void Warn(Exception e)
+    {
+        if (Time.realtimeSinceStartup < nextWarning) return;
+        nextWarning = Time.realtimeSinceStartup + 30f;
+        GroundworkPlugin.ModLogger.LogWarning($"Could not fit Cuisine soil texture: {e.GetBaseException().Message}");
+    }
+
+    private const int Sides = 48;
+    private static readonly Vector2[] Normals = Enumerable.Range(0, Sides).Select(i =>
+    {
+        float angle = (i + 0.5f) * (2f * Mathf.PI / Sides);
+        return new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+    }).ToArray();
+    private static readonly float Apothem = Mathf.Cos(Mathf.PI / Sides);
+    private static readonly List<Heightmap> Maps = new();
+    private static readonly List<Vector3> Vertices = new(), PolyA = new(), PolyB = new();
+    private static readonly Dictionary<Vector3, int> Indices = new();
+    private static readonly List<int> Triangles = new();
+    private static readonly List<Vector2> UV = new();
+    private static readonly List<Color32> Colors = new();
+
+    // Build on the main thread at placement/load and on changes in the affected zone.
+    // A texel spans the four adjacent half-quads around a HEIGHT vertex.
+    internal static bool Fit(Mesh mesh, Vector3 center, float radius)
+    {
+        if (!Supported(radius)) return false;
+        Maps.Clear();
+        Heightmap.FindHeightmap(center, radius, Maps);
+        Vertices.Clear(); Indices.Clear(); Triangles.Clear(); UV.Clear(); Colors.Clear();
+        bool loaded = false;
+        foreach (var map in Maps)
+        {
+            if (!map || map.IsDistantLod || !map.GetPaintMask()) continue;
+            float step = map.m_scale;
+            if (!(step > 0f) || radius / step > 64f) return false;
+            loaded = true;
+            Vector3 origin = map.transform.position - center - new Vector3(map.m_width * step * 0.5f, 0f, map.m_width * step * 0.5f);
+            int x0 = Math.Max(0, Mathf.FloorToInt((-radius - origin.x) / step));
+            int z0 = Math.Max(0, Mathf.FloorToInt((-radius - origin.z) / step));
+            int x1 = Math.Min(map.m_width, Mathf.CeilToInt((radius - origin.x) / step));
+            int z1 = Math.Min(map.m_width, Mathf.CeilToInt((radius - origin.z) / step));
+            for (int z = z0; z < z1; z++)
+            for (int x = x0; x < x1; x++)
+            {
+                float sw = map.GetHeight(x, z), se = map.GetHeight(x + 1, z);
+                float nw = map.GetHeight(x, z + 1), ne = map.GetHeight(x + 1, z + 1);
+                Vector3 At(float u, float v)
+                {
+                    float h = u + v <= 1f ? sw + u * (se - sw) + v * (nw - sw) :
+                        ne + (1f - u) * (nw - ne) + (1f - v) * (se - ne);
+                    return new Vector3(origin.x + (x + u) * step, origin.y + h + 0.025f, origin.z + (z + v) * step);
+                }
+                for (int dz = 0; dz < 2; dz++)
+                for (int dx = 0; dx < 2; dx++)
+                {
+                    float u = dx * 0.5f, v = dz * 0.5f;
+                    var sample = center + origin + new Vector3((x + u + 0.25f) * step, 0f, (z + v + 0.25f) * step);
+                    if (!map.IsCultivated(sample)) continue;
+                    var a = At(u, v);
+                    var b = At(u + 0.5f, v);
+                    var c = At(u, v + 0.5f);
+                    var d = At(u + 0.5f, v + 0.5f);
+                    float nearX = Mathf.Clamp(0f, a.x, d.x), nearZ = Mathf.Clamp(0f, a.z, d.z);
+                    if (nearX * nearX + nearZ * nearZ >= radius * radius) continue;
+                    AddTriangle(a, c, b, center, radius);
+                    AddTriangle(b, c, d, center, radius);
+                }
+            }
+        }
+        if (!loaded) return false;
+        mesh.Clear();
+        if (Vertices.Count > ushort.MaxValue) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(Vertices); mesh.SetUVs(0, UV); mesh.SetColors(Colors);
+        mesh.SetTriangles(Triangles, 0);
+        if (Triangles.Count != 0) { mesh.RecalculateNormals(); mesh.RecalculateTangents(); }
+        mesh.RecalculateBounds();
+        return true;
+    }
+
+    // Clip only boundary triangles. Using the same polygon for every terrain cell
+    // avoids stair-stepping the gameplay circle while retaining its feathered rim.
+    private static void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Vector3 center, float radius)
+    {
+        float plane = radius * Apothem;
+        float inside = plane * plane;
+        if (a.x * a.x + a.z * a.z <= inside && b.x * b.x + b.z * b.z <= inside && c.x * c.x + c.z * c.z <= inside)
+        {
+            Triangles.Add(Vertex(a, center, radius)); Triangles.Add(Vertex(b, center, radius)); Triangles.Add(Vertex(c, center, radius));
+            return;
+        }
+        var input = PolyA;
+        var output = PolyB;
+        input.Clear(); input.Add(a); input.Add(b); input.Add(c);
+        foreach (var normal in Normals)
+        {
+            output.Clear();
+            Vector3 previous = input[input.Count - 1];
+            float from = plane - (normal.x * previous.x + normal.y * previous.z);
+            foreach (var next in input)
+            {
+                float to = plane - (normal.x * next.x + normal.y * next.z);
+                if ((from < 0f) != (to < 0f)) output.Add(Vector3.LerpUnclamped(previous, next, from / (from - to)));
+                if (to >= 0f) output.Add(next);
+                previous = next;
+                from = to;
+            }
+            if (output.Count < 3) return;
+            (input, output) = (output, input);
+        }
+        int first = Vertex(input[0], center, radius);
+        int previousIndex = Vertex(input[1], center, radius);
+        for (int i = 2; i < input.Count; i++)
+        {
+            int next = Vertex(input[i], center, radius);
+            if (first != previousIndex && previousIndex != next && next != first)
+            {
+                Triangles.Add(first); Triangles.Add(previousIndex); Triangles.Add(next);
+            }
+            previousIndex = next;
+        }
+    }
+
+    private static int Vertex(Vector3 p, Vector3 center, float radius)
+    {
+        if (Indices.TryGetValue(p, out int index)) return index;
+        index = Vertices.Count;
+        Indices.Add(p, index);
+        Vertices.Add(p);
+        UV.Add(new Vector2((center.x + p.x) / 3f, (center.z + p.z) / 3f));
+        float edge = Mathf.InverseLerp(radius * 0.9f, radius, Mathf.Sqrt(p.x * p.x + p.z * p.z));
+        Colors.Add(new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * (1f - Mathf.SmoothStep(0f, 1f, edge)))));
+        return index;
+    }
+}
