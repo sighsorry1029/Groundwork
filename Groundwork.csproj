@@ -477,6 +477,7 @@
     <Compile Include="ValheimCuisineCompat.cs" />
     <Compile Include="ValheimCuisineCosts.cs" />
     <Compile Include="CuisineSoilOverlay.cs" />
+    <Compile Include="CuisineTessellatedSoil.cs" />
     <Compile Include="FertilizerOwnership.cs" />
     <Compile Include="CultivationSystem.cs" />
     <Compile Include="ForageSeedRefund.cs" />
@@ -527,6 +528,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\Seeds\*.mesh;Resources\Seeds\*.png">
       <LogicalName>Groundwork.Seeds.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\Shaders\StandaloneWindows64.bundle;Resources\Shaders\StandaloneLinux64.bundle">
+      <LogicalName>Groundwork.Shaders.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\CultivationIcons\*.png">
       <LogicalName>Groundwork.CultivationIcons.%(Filename)%(Extension)</LogicalName>

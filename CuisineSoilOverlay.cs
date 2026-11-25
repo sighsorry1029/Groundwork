@@ -7,17 +7,36 @@ using UnityEngine;
 
 namespace Groundwork;
 
-// Cuisine owns the marker, material and mesh lifetime. Only the mesh surface
-// changes; the actual terrain paint and soil effects continue to use game data.
+// Cuisine owns the marker and its original renderer. Groundwork only changes its visual surface.
 internal static class CuisineSoilOverlay
 {
-    private sealed class View(Component marker, Mesh mesh, MeshRenderer renderer, float radius, long placed)
+    private sealed class View(Component marker, MeshFilter filter, MeshRenderer renderer, float radius, long placed)
     {
         internal readonly Component Marker = marker;
-        internal readonly Mesh Mesh = mesh;
+        internal readonly Mesh Mesh = filter.sharedMesh;
+        internal readonly MeshFilter Filter = filter;
         internal readonly MeshRenderer Renderer = renderer;
+        internal readonly Material Material = renderer.sharedMaterial;
         internal readonly float Radius = radius;
         internal readonly long Placed = placed;
+        internal CuisineTessellatedSoil? Tessellation;
+
+        internal void UpdateSurface(bool enabled)
+        {
+            if (enabled && CuisineTessellatedSoil.Knows(Material))
+            {
+                Tessellation ??= new CuisineTessellatedSoil();
+                try { if (Tessellation.Apply(Filter, Renderer, Material, Marker.transform.position, Radius)) return; }
+                catch (Exception e) { Warn(e); }
+            }
+            Restore();
+        }
+
+        internal void Restore()
+        {
+            Tessellation?.Restore(Filter, Renderer, Mesh, Material);
+            Tessellation = null;
+        }
     }
 
     private static readonly Dictionary<Component, View> Views = new();
@@ -28,6 +47,7 @@ internal static class CuisineSoilOverlay
     private static PropertyInfo? radiusProperty, timeProperty;
     private static MethodInfo? nativeRebuild;
     private static bool orderDirty;
+    private static bool lastTessellation;
     private static float nextWarning;
 
     internal static void Install(Harmony harmony, Assembly assembly)
@@ -54,6 +74,11 @@ internal static class CuisineSoilOverlay
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Heightmap), "OnDestroy"), prefix: Hook(nameof(TerrainChanged)));
             harmony.Patch(disc, prefix: Hook(nameof(CreateDisc)));
             nativeRebuild = rebuild;
+            var textures = assembly.GetType("ValheimCuisine.SoilTextures");
+            if (textures != null)
+                foreach (string name in new[] { "OnReliefStrengthChanged", "OnEmissionStrengthChanged" })
+                    if (AccessTools.DeclaredMethod(textures, name, Type.EmptyTypes) is { } refresh)
+                        harmony.Patch(refresh, postfix: Hook(nameof(RefreshMaterials)));
         }
         catch (Exception e) { GroundworkPlugin.ModLogger.LogWarning($"Cuisine soil visuals unavailable: {e.GetBaseException().Message}"); }
     }
@@ -83,17 +108,31 @@ internal static class CuisineSoilOverlay
             !filter.sharedMesh || !____overlay.TryGetComponent<MeshRenderer>(out var renderer)) return;
         var radius = (float)radiusProperty!.GetValue(__instance)!;
         if (!Supported(radius)) return;
-        Views[__instance] = new View(__instance, filter.sharedMesh, renderer, radius, (long)timeProperty!.GetValue(__instance)!);
+        var view = new View(__instance, filter, renderer, radius, (long)timeProperty!.GetValue(__instance)!);
+        Views[__instance] = view;
+        view.UpdateSurface(CuisineTessellatedSoil.Enabled);
         orderDirty = true;
     }
 
     private static void Forget(Component __instance)
     {
-        if (Views.Remove(__instance)) orderDirty = true;
+        if (Views.TryGetValue(__instance, out var view))
+        {
+            view.Restore(); // Cuisine destroys its own mesh immediately after this prefix.
+            Views.Remove(__instance);
+            orderDirty = true;
+        }
+    }
+
+    private static void RefreshMaterials()
+    {
+        foreach (var view in Views.Values)
+            if (view.Marker) view.Tessellation?.RefreshProperties(view.Renderer, view.Material, view.Marker.transform.position, view.Radius);
     }
 
     private static void TerrainChanged(Heightmap __instance)
     {
+        CuisineTessellatedSoil.InvalidateTerrainData();
         if (Views.Count == 0 || __instance.IsDistantLod) return;
         foreach (var view in Views.Values)
             if (view.Marker && __instance.IsPointInside(view.Marker.transform.position, view.Radius) && Scheduled.Add(view.Marker))
@@ -102,6 +141,16 @@ internal static class CuisineSoilOverlay
 
     internal static void Flush()
     {
+        bool tessellation = Views.Count > 0 && CuisineTessellatedSoil.Enabled;
+        if (lastTessellation != tessellation)
+        {
+            lastTessellation = tessellation;
+            foreach (var view in Views.Values)
+            {
+                if (!tessellation) view.Restore();
+                else if (view.Tessellation == null && Scheduled.Add(view.Marker)) Pending.Add(view.Marker);
+            }
+        }
         if (orderDirty)
         {
             orderDirty = false;
@@ -118,7 +167,11 @@ internal static class CuisineSoilOverlay
             var marker = Pending[nextPending++];
             Scheduled.Remove(marker);
             if (!marker || !Views.TryGetValue(marker, out var view) || !view.Mesh) continue;
-            try { Fit(view.Mesh, marker.transform.position, view.Radius); }
+            try
+            {
+                Fit(view.Mesh, marker.transform.position, view.Radius);
+                view.UpdateSurface(tessellation);
+            }
             catch (Exception e) { Warn(e); }
         }
         if (nextPending != 0 && nextPending * 2 >= Pending.Count)
@@ -133,6 +186,7 @@ internal static class CuisineSoilOverlay
         var rebuild = nativeRebuild;
         nativeRebuild = null;
         var markers = Views.Keys.ToArray();
+        foreach (var view in Views.Values) view.Restore();
         Views.Clear();
         Maps.Clear();
         Pending.Clear();
@@ -140,6 +194,8 @@ internal static class CuisineSoilOverlay
         Scheduled.Clear();
         Ordered.Clear();
         orderDirty = false;
+        lastTessellation = false;
+        CuisineTessellatedSoil.Shutdown();
         // The plugin unpatches first. Give a still-live Cuisine client its original visuals back.
         if (rebuild != null)
             foreach (var marker in markers)
