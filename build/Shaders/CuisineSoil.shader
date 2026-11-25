@@ -69,18 +69,37 @@ Shader "Groundwork/CuisineSoil"
             v.vertex.y += height - baseY + .001;
         }
 
+        // Keep in step with CuisineSoilOverlay.BedAlpha on non-tessellated terrain.
+        float bedAlpha(uint bed, uint corner, float2 cellUV, float2 world)
+        {
+            if (bed == 15 || bed == 0) return 1; // Interior, or a marker disc.
+            float2 d = abs(cellUV - .5);
+            bool acrossX = (bed & (1u << (corner ^ 1u))) != 0u;
+            bool acrossZ = (bed & (1u << (corner ^ 2u))) != 0u;
+            float inset;
+            if (!acrossX && !acrossZ) inset = .32 - length(max(.32 - d, 0));
+            else if (!acrossX) inset = d.x;
+            else if (!acrossZ) inset = d.y;
+            else inset = length(d); // Opposite corner is empty.
+            if (inset >= .24) return 1;
+            float variation = .5 + .25 * (sin(dot(world, float2(8.3, 2.1))) + sin(dot(world, float2(4.2, -10.7))));
+            return smoothstep(.01 + .06 * variation, .16 + .08 * variation, inset);
+        }
+
         void surf(Input IN, inout SurfaceOutput o)
         {
             float r = distance(IN.worldPos.xz, _SoilDisc.xy) / _SoilDisc.z;
             clip(1 - r);
             // Placement uses the nearest paint texel, while terrain displacement
             // uses its filtered value. Keep exhausted cells out of the decal.
-            float2 quadrant = step(.5, frac(IN.uv_ClearedMaskTex * _SoilDisc.w));
-            float bits = floor(IN.uv2_ClearedMaskTex.x + .5);
-            clip(fmod(floor(bits / exp2(quadrant.x + 2 * quadrant.y)), 2) - .5);
+            float2 cellUV = frac(IN.uv_ClearedMaskTex * _SoilDisc.w);
+            float2 quadrant = step(.5, cellUV);
+            uint corner = (uint)(quadrant.x + 2 * quadrant.y);
+            uint2 masks = (uint2)floor(IN.uv2_ClearedMaskTex + .5);
+            clip((float)((masks.x >> corner) & 1u) - .5);
             float2 uv = IN.worldPos.xz / 3;
             fixed4 soil = tex2D(_MainTex, uv) * _Color;
-            o.Alpha = (1 - smoothstep(.9, 1, r)) * lerp(1, soil.a, _Unlit);
+            o.Alpha = bedAlpha(masks.y, corner, cellUV, IN.worldPos.xz) * (1 - smoothstep(.9, 1, r)) * lerp(1, soil.a, _Unlit);
             o.Albedo = soil.rgb * (1 - _Unlit);
             half3 normal = UnpackNormal(tex2D(_BumpMap, uv));
             normal.xy *= _BumpScale;

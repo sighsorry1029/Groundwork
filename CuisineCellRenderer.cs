@@ -14,7 +14,23 @@ internal static class CuisineCellRenderer
     {
         internal readonly Heightmap Tile = tile;
         internal readonly RectInt Quads = quads;
-        internal bool Covers(int x, int z) => cells[x + z * (Tile.m_width + 1)] == kind && Tile.GetPaintMask(x, z).g > .5f;
+        // Each corner owns the nearest quarter of the terrain quad. Use all active
+        // soils for the outside contour, but only this material's corners for drawing.
+        internal int CornerMasks(int x, int z, out int bed)
+        {
+            bed = 0;
+            int layer = 0;
+            for (int dz = 0; dz < 2; dz++)
+            for (int dx = 0; dx < 2; dx++)
+            {
+                byte soil = cells[x + dx + (z + dz) * (Tile.m_width + 1)];
+                if (soil == 0 || soil >= CuisineCells.Spent || Tile.GetPaintMask(x + dx, z + dz).g <= .5f) continue;
+                int bit = 1 << (dx + 2 * dz);
+                bed |= bit;
+                if (soil == kind) layer |= bit;
+            }
+            return layer;
+        }
     }
     private sealed class Layer
     {

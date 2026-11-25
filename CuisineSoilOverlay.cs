@@ -251,6 +251,9 @@ internal static class CuisineSoilOverlay
             for (int z = z0; z < z1; z++)
             for (int x = x0; x < x1; x++)
             {
+                int bed = 0;
+                int layer = grid is { } cells ? cells.CornerMasks(x, z, out bed) : 15;
+                if (layer == 0) continue;
                 float sw = map.GetHeight(x, z), se = map.GetHeight(x + 1, z);
                 float nw = map.GetHeight(x, z + 1), ne = map.GetHeight(x + 1, z + 1);
                 Vector3 At(float u, float v)
@@ -263,8 +266,32 @@ internal static class CuisineSoilOverlay
                 for (int dx = 0; dx < 2; dx++)
                 {
                     float u = dx * 0.5f, v = dz * 0.5f;
+                    if (grid.HasValue)
+                    {
+                        int corner = dx + 2 * dz;
+                        if ((layer & (1 << corner)) == 0) continue;
+                        int GridVertex(float s, float t)
+                        {
+                            var p = At(s, t);
+                            if (Indices.TryGetValue(p, out int index)) return index;
+                            return AddVertex(p, center, BedAlpha(bed, corner, s, t, p + center));
+                        }
+                        // Keep both the terrain diagonal and the original interior mesh density.
+                        int divisions = bed == 15 ? 1 : 4;
+                        float delta = .5f / divisions;
+                        for (int j = 0; j < divisions; j++)
+                        for (int i = 0; i < divisions; i++)
+                        {
+                            float s = u + i * delta, t = v + j * delta;
+                            int swIndex = GridVertex(s, t), seIndex = GridVertex(s + delta, t);
+                            int nwIndex = GridVertex(s, t + delta), neIndex = GridVertex(s + delta, t + delta);
+                            Triangles.Add(swIndex); Triangles.Add(nwIndex); Triangles.Add(seIndex);
+                            Triangles.Add(seIndex); Triangles.Add(nwIndex); Triangles.Add(neIndex);
+                        }
+                        continue;
+                    }
                     var sample = center + origin + new Vector3((x + u + 0.25f) * step, 0f, (z + v + 0.25f) * step);
-                    if (grid is { } cells ? !cells.Covers(x + dx,z + dz) : !map.IsCultivated(sample)) continue;
+                    if (!map.IsCultivated(sample)) continue;
                     var a = At(u, v);
                     var b = At(u + 0.5f, v);
                     var c = At(u, v + 0.5f);
@@ -332,12 +359,35 @@ internal static class CuisineSoilOverlay
     private static int Vertex(Vector3 p, Vector3 center, float radius)
     {
         if (Indices.TryGetValue(p, out int index)) return index;
-        index = Vertices.Count;
+        float edge = Mathf.InverseLerp(radius * 0.9f, radius, Mathf.Sqrt(p.x * p.x + p.z * p.z));
+        return AddVertex(p, center, 1f - Mathf.SmoothStep(0f, 1f, edge));
+    }
+
+    // Distance inside the bed, in cells. Match bedAlpha in CuisineSoil.shader.
+    private static float BedAlpha(int bed, int corner, float u, float v, Vector3 world)
+    {
+        if (bed == 15) return 1f;
+        float dx = Mathf.Abs(u - .5f), dz = Mathf.Abs(v - .5f);
+        bool acrossX = (bed & (1 << (corner ^ 1))) != 0;
+        bool acrossZ = (bed & (1 << (corner ^ 2))) != 0;
+        float inset;
+        if (!acrossX && !acrossZ)
+            inset = .32f - new Vector2(Mathf.Max(.32f - dx, 0f), Mathf.Max(.32f - dz, 0f)).magnitude;
+        else if (!acrossX) inset = dx;
+        else if (!acrossZ) inset = dz;
+        else inset = new Vector2(dx, dz).magnitude;
+        if (inset >= .24f) return 1f;
+        float variation = .5f + .25f * (Mathf.Sin(8.3f * world.x + 2.1f * world.z) + Mathf.Sin(4.2f * world.x - 10.7f * world.z));
+        return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.01f + .06f * variation, .16f + .08f * variation, inset));
+    }
+
+    private static int AddVertex(Vector3 p, Vector3 center, float opacity)
+    {
+        int index = Vertices.Count;
         Indices.Add(p, index);
         Vertices.Add(p);
         UV.Add(new Vector2((center.x + p.x) / 3f, (center.z + p.z) / 3f));
-        float edge = Mathf.InverseLerp(radius * 0.9f, radius, Mathf.Sqrt(p.x * p.x + p.z * p.z));
-        Colors.Add(new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * (1f - Mathf.SmoothStep(0f, 1f, edge)))));
+        Colors.Add(new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * opacity)));
         return index;
     }
 }

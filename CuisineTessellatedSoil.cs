@@ -148,12 +148,15 @@ internal sealed class CuisineTessellatedSoil
         for (int z = z0; z < z1; z++)
         for (int x = x0; x < x1; x++)
         {
-            int bits = 0;
-            for (int dz = 0; dz < 2; dz++)
-            for (int dx = 0; dx < 2; dx++)
-                if (grid is { } cells ? cells.Covers(x + dx,z + dz) :
-                    tile.IsCultivated(origin + new Vector3((x + .25f + dx * .5f) * step, 0, (z + .25f + dz * .5f) * step)))
-                    bits |= 1 << (dx + 2 * dz);
+            int bits = 0, bed = 0;
+            if (grid is { } cells) bits = cells.CornerMasks(x, z, out bed);
+            else
+            {
+                for (int dz = 0; dz < 2; dz++)
+                for (int dx = 0; dx < 2; dx++)
+                    if (tile.IsCultivated(origin + new Vector3((x + .25f + dx * .5f) * step, 0, (z + .25f + dz * .5f) * step)))
+                        bits |= 1 << (dx + 2 * dz);
+            }
             if (bits == 0) continue;
             int first = Vertices.Count;
             for (int dz = 0; dz < 2; dz++)
@@ -162,7 +165,7 @@ internal sealed class CuisineTessellatedSoil
                 int gx = x + dx, gz = z + dz, index = gx + gz * (width + 1);
                 Vertices.Add(origin - center + new Vector3(gx * step, tile.GetHeight(gx, gz), gz * step));
                 Normals.Add(TileNormals[index]); Tangents.Add(TileTangents[index]); Colors.Add(TileColors[index]);
-                Uv.Add(new Vector2((float)gx / width, (float)gz / width)); Coverage.Add(new Vector2(bits, 0));
+                Uv.Add(new Vector2((float)gx / width, (float)gz / width)); Coverage.Add(new Vector2(bits, bed));
             }
             // Preserve the original index order as well as the diagonal for the hardware tessellator.
             Triangles.Add(first); Triangles.Add(first + 2); Triangles.Add(first + 1);

@@ -209,6 +209,46 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
         Rebuild();
         if (Coverage() < .99f) throw new Exception("Re-tilled center is missing");
 
+        // Isolate alpha from the terrain colour. A sharp square also passes the
+        // interior coverage tests above, but cannot have a translucent side and a cut-back corner.
+        cam.orthographicSize = 1.25f * tile.m_scale;
+        int pitch = tile.m_width + 1;
+        var bed = new byte[pitch * pitch];
+        int cell = middle * pitch + middle;
+        bed[cell] = 3;
+        Color32 At(Color32[] image, float x, float z)
+        {
+            var uv = cam.WorldToViewportPoint(center + new Vector3(x, 0, z) * tile.m_scale);
+            return image[Mathf.FloorToInt(uv.y * 192) * 192 + Mathf.FloorToInt(uv.x * 192)];
+        }
+        var secondSoil = AccessTools.DeclaredMethod(soils, "GetByIndex").Invoke(null, new object[] { 1 });
+        var secondMaterial = (Material)AccessTools.Field(secondSoil.GetType(), "OverlayMaterial").GetValue(secondSoil);
+        secondMaterial.color = Color.red;
+        secondMaterial.mainTexture = Texture2D.whiteTexture;
+        if (secondMaterial.HasProperty("_Glow")) secondMaterial.SetFloat("_Glow", 1f);
+        foreach (bool tessellation in new[] { false, true })
+        {
+            Mode(tessellation);
+            terrain.enabled = false;
+            bed[cell + 1] = 0;
+            refresh.Invoke(null, new object[] { tile, bed });
+            var single = Capture();
+            float core = At(single, 0, 0).g;
+            float side = At(single, .39f, 0).g / core;
+            float corner = At(single, .39f, .39f).g / core;
+            Logger.LogInfo($"GW_SOIL_EDGE tess={tessellation} core={core} side={side:F2} corner={corner:F2}");
+            if (core < 80 || At(single, .18f, .18f).g < .94f * core ||
+                !(side > .08f && side < .93f) || corner > side - .12f || At(single, .54f, 0).g > .03f * core)
+                throw new Exception("Single soil cell has a hard edge, a square corner or a faded center");
+            bed[cell + 1] = 1;
+            refresh.Invoke(null, new object[] { tile, bed });
+            var joined = Capture();
+            if (At(joined, .48f, 0).g < .94f * core || At(joined, .52f, 0).r < .94f * At(joined, 1, 0).r ||
+                At(joined, 1, 0).r < 80)
+                throw new Exception("Visible gap between touching soil materials");
+        }
+        terrain.enabled = true;
+
         // Adjacent cell renderers must meet over the two different terrain paint textures.
         float span = tile.m_scale * tile.m_width;
         var nextZone = zone + Vector3.right * span;
@@ -232,11 +272,25 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
             geometry.colors32 = new Color32[geometry.vertexCount];
         }
         center += Vector3.right * (span * .5f);
-        Draw(neighbor);
-        var crossing = Rebuild();
-        cam.orthographicSize = 3;
-        cam.transform.position = center + Vector3.up * 8;
-        if (crossing.GetComponent<MeshFilter>().sharedMesh.subMeshCount != 1 || Coverage() < .99f)
-            throw new Exception("Gap at terrain tile boundary");
+        foreach (bool tessellation in new[] { false, true })
+        {
+            Mode(tessellation);
+            Draw(neighbor);
+            cam.orthographicSize = 3;
+            cam.transform.position = center + Vector3.up * 8;
+            if (Coverage() < .99f) throw new Exception("Gap at terrain tile boundary");
+
+            // Compare both halves of the same exposed edge as it crosses the tile boundary.
+            terrain.enabled = false;
+            var nextTerrain = neighbor.GetComponent<MeshRenderer>();
+            nextTerrain.enabled = false;
+            cam.orthographicSize = .5f * tile.m_scale;
+            cam.transform.position += Vector3.forward * (5.39f * tile.m_scale);
+            var rim = Capture();
+            int left = At(rim, -.015f, 5.39f).g, right = At(rim, .015f, 5.39f).g;
+            if (left < 12 || left > 240 || Math.Abs(left - right) > 40)
+                throw new Exception($"Broken soil edge at tile boundary: {left}/{right}, tess={tessellation}");
+            nextTerrain.enabled = terrain.enabled = true;
+        }
     }
 }
