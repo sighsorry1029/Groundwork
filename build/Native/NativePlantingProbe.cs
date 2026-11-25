@@ -1063,8 +1063,10 @@ public static class NativePlantingProbe
                     $"Expected one extra row above fixed materials: added {added}, row {row}, body shift {Bottom(body.rectTransform) - bodyBottom}, cost shift {Bottom(costs) - costBottom}, title shift {Bottom(hud.m_buildSelection.rectTransform) - titleBottom}");
                 Lines(100);
                 float maxHeight = panel.rect.height;
-                Check(maxHeight > baseHeight && maxHeight <= 2f * baseHeight + 0.05f && !Fits() &&
-                      body.overflowMode == TMPro.TextOverflowModes.Ellipsis, "Very long descriptions must stop at the height limit");
+                // Headless TMP switches from Ellipsis to Truncate if the glyph is absent at layout initialization.
+                bool clipped = body.overflowMode == TMPro.TextOverflowModes.Ellipsis || body.overflowMode == TMPro.TextOverflowModes.Truncate;
+                Check(maxHeight > baseHeight && maxHeight <= 2f * baseHeight + 0.05f && !Fits() && clipped && body.textInfo.lineCount < 100,
+                      $"Very long descriptions must stop at the height limit: {baseHeight} -> {maxHeight}, fits={Fits()}, overflow={body.overflowMode}, rendered lines={body.textInfo.lineCount}");
                 Display(bench);
                 Check(Mathf.Abs(panel.rect.height - maxHeight) < 0.01f, "Repeated setup grew the panel");
                 if (menu)
