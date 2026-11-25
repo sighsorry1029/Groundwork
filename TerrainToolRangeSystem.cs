@@ -24,17 +24,12 @@ internal static class TerrainToolRangeSystem
     private const float CustomGridPreviewMarkerSize = 0.16f;
     private const int CustomGridPreviewMaxMarkers = 2048;
     private const float CustomGridPreviewRadiusEpsilon = 0.001f;
-    private static readonly int PreviewColorProperty = Shader.PropertyToID("_Color");
-    private static readonly int PreviewTintColorProperty = Shader.PropertyToID("_TintColor");
-    private static readonly int PreviewBaseColorProperty = Shader.PropertyToID("_BaseColor");
-    private static readonly int PreviewEmissionColorProperty = Shader.PropertyToID("_EmissionColor");
-    private static readonly int[] PreviewColorProperties =
-    [
-        PreviewTintColorProperty,
-        PreviewColorProperty,
-        PreviewBaseColorProperty,
-        PreviewEmissionColorProperty
-    ];
+    // Terrain RPC validation also runs without a renderer. Resolve shader IDs on first preview use.
+    private static class PreviewShader
+    {
+        internal static readonly int[] Colors =
+            [Shader.PropertyToID("_TintColor"), Shader.PropertyToID("_Color"), Shader.PropertyToID("_BaseColor"), Shader.PropertyToID("_EmissionColor")];
+    }
     private static readonly Color FallbackPreviewRingColor = new(1f, 0.95f, 0.78f, 0.86f);
     private static readonly ConditionalWeakTable<ObjectDB, ObjectDbState> ObjectDbStates = new();
     private static readonly Dictionary<Piece, TerrainToolRule> RulesByPiece = new();
@@ -2145,7 +2140,7 @@ internal static class TerrainToolRangeSystem
     {
         MaterialPropertyBlock propertyBlock = new();
         renderer.GetPropertyBlock(propertyBlock);
-        foreach (int propertyId in PreviewColorProperties)
+        foreach (int propertyId in PreviewShader.Colors)
         {
             Color blockColor = propertyBlock.GetColor(propertyId);
             if (HasVisibleColor(blockColor))
@@ -2162,7 +2157,7 @@ internal static class TerrainToolRangeSystem
                 continue;
             }
 
-            foreach (int propertyId in PreviewColorProperties)
+            foreach (int propertyId in PreviewShader.Colors)
             {
                 if (!material.HasProperty(propertyId))
                 {
