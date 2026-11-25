@@ -149,7 +149,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         RunShutdownStep(nameof(CultivationSystem), CultivationSystem.Shutdown);
         RunShutdownStep(nameof(CultivatorMenuHint), CultivatorMenuHint.Clear);
         RunShutdownStep(nameof(TerrainCostHud), TerrainCostHud.Clear);
-        RunShutdownStep(nameof(PieceDescriptionPager), PieceDescriptionPager.Clear);
+        RunShutdownStep(nameof(PieceDescriptionLayout), PieceDescriptionLayout.Clear);
         RunShutdownStep(nameof(TerrainCostProviders), TerrainCostProviders.Clear);
         RunShutdownStep(nameof(GroundworkSeedItems), GroundworkSeedItems.Shutdown);
         RunShutdownStep(nameof(PlantationsSeedCompat), PlantationsSeedCompat.Shutdown);
@@ -409,13 +409,13 @@ public class GroundworkPlugin : BaseUnityPlugin
     internal sealed class GeneralSettings
     {
         internal ConfigEntry<Toggle> LockConfiguration = null!;
-        internal ConfigEntry<Toggle> ScrollPieceDescriptions = null!;
+        internal ConfigEntry<Toggle> AdaptivePieceDescriptions = null!;
 
         internal void Bind(GroundworkPlugin plugin)
         {
             const string group = "1 - General";
             LockConfiguration = plugin.config(group, "Lock Configuration", Toggle.On, "If on, the configuration is locked and can be changed by server admins only.");
-            ScrollPieceDescriptions = plugin.config(group, "Scrollable Piece Descriptions", Toggle.On, "Display build piece descriptions at a fixed font size of 14. Point the free mouse cursor at a long description and scroll to turn the page.", synchronizedSetting: false);
+            AdaptivePieceDescriptions = plugin.config(group, "Adaptive Piece Descriptions", Toggle.On, "Fit build piece descriptions at 10 to 14 points. Long descriptions use extra space above the materials.", synchronizedSetting: false);
         }
     }
 

@@ -502,7 +502,7 @@
     <Compile Include="TerrainAlternativeCost.cs" />
     <Compile Include="TerrainCostProviders.cs" />
     <Compile Include="TerrainCostHud.cs" />
-    <Compile Include="PieceDescriptionPager.cs" />
+    <Compile Include="PieceDescriptionLayout.cs" />
     <Compile Include="TerrainOperationSync.cs" />
     <Compile Include="TerrainDigFloatingTextSystem.cs" />
     <Compile Include="KeyHintCell.cs" />

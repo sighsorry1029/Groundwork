@@ -87,7 +87,7 @@ public static class NativePlantingProbe
             ("CultivatorMenuHint", f => f.CultivatorMenuHint()),
             ("TerrainAlternativeCosts", f => f.TerrainAlternativeCosts()),
             ("CuisineSoils", f => f.CuisineSoils()),
-            ("PieceDescriptionPages", f => f.PieceDescriptionPages()),
+            ("AdaptivePieceDescription", f => f.AdaptivePieceDescription()),
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
@@ -95,7 +95,7 @@ public static class NativePlantingProbe
         bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
         {
-            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils" && test.Name != "PieceDescriptionPages") continue;
+            if (!hasCraftFrom && test.Name != "TerrainAlternativeCosts" && test.Name != "CuisineSoils" && test.Name != "AdaptivePieceDescription") continue;
             if (test.Name == "CuisineSoils" && !Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine")) continue;
             Fixture fixture = null;
             IEnumerator steps = null;
@@ -860,103 +860,109 @@ public static class NativePlantingProbe
             yield break;
         }
 
-        internal IEnumerator PieceDescriptionPages()
+        internal IEnumerator AdaptivePieceDescription()
         {
             var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
-            var pager = plugin.GetType().Assembly.GetType("Groundwork.PieceDescriptionPager", true);
-            var setting = plugin.Config[new BepInEx.Configuration.ConfigDefinition("1 - General", "Scrollable Piece Descriptions")];
+            var setting = plugin.Config[new BepInEx.Configuration.ConfigDefinition("1 - General", "Adaptive Piece Descriptions")];
             var hud = Hud.instance;
             var body = hud.m_pieceDescription;
+            var panel = (RectTransform)body.transform.parent.parent;
+            var menu = (RectTransform)hud.m_buildUi.transform.Find("bar");
+            var costs = (RectTransform)hud.m_requirementItems[0].transform.parent;
             var nativeSetup = AccessTools.DeclaredMethod(typeof(Hud), "SetupPieceInfo");
-            var target = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces
-                .m_pieces.First(go => go && go.name == "cultivate_v2").GetComponent<Piece>();
+            var bench = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<Piece>();
+            var pieces = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces;
+            var cultivate = pieces.First(go => go && go.name == "cultivate_v2").GetComponent<Piece>();
             var saved = setting.BoxedValue;
-            var desc = target.m_description;
+            var originalText = bench.m_description;
             var opened = new List<GameObject>();
+            var language = Localization.instance.GetSelectedLanguage();
+            void Display(Piece target) => nativeSetup.Invoke(hud, new object[] { target });
+            void Lines(int count)
+            {
+                bench.m_description = string.Join("\n", Enumerable.Range(1, count).Select(i => $"<color=orange>Soil bonus</color> {i}"));
+                Display(bench);
+            }
+            float Bottom(RectTransform rect) => panel.InverseTransformPoint(rect.TransformPoint(new Vector3(0f, rect.rect.yMin))).y;
+            bool Fits() => !body.isTextOverflowing && !body.isTextTruncated;
             try
             {
                 for (var t = body.transform; t; t = t.parent)
                     if (!t.gameObject.activeSelf) { opened.Add(t.gameObject); t.gameObject.SetActive(true); }
                 Canvas.ForceUpdateCanvases();
                 setting.SetSerializedValue("Off");
-                nativeSetup.Invoke(hud, new object[] { target });
-                bool originalAuto = body.enableAutoSizing;
+                Display(bench);
+                var baseHeight = panel.rect.height;
+                var bodyBottom = Bottom(body.rectTransform);
+                var costBottom = Bottom(costs);
+                var titleBottom = Bottom(hud.m_buildSelection.rectTransform);
+                var originalMin = body.fontSizeMin;
+                var originalMax = body.fontSizeMax;
                 var originalOverflow = body.overflowMode;
-                target.m_description = string.Join("\n", Enumerable.Range(1, 16).Select(i => $"<color=orange>Soil bonus</color> {i}"));
+                var originalAuto = body.enableAutoSizing;
                 setting.SetSerializedValue("On");
-                nativeSetup.Invoke(hud, new object[] { target });
-                var bar = (RectTransform)body.transform.Find("Groundwork_DescriptionScroll");
-                Check(!body.enableAutoSizing && body.fontSize == 14f && body.textInfo.pageCount > 1 && bar && bar.gameObject.activeSelf &&
-                    bar.sizeDelta.x == 2f && body.text.Contains("<color=orange>") && body.pageToDisplay == 1,
-                    "Native piece description did not retain rich text and paginate at 14");
-                var view = pager.GetField("current", Static).GetValue(null);
-                CheckDescriptionPointer(pager, view, body);
-                pager.GetMethod("TurnPage", Instance).Invoke(view, new object[] { -1f });
-                nativeSetup.Invoke(hud, new object[] { target });
-                Check(body.pageToDisplay == 2 && ((RectTransform)bar.GetChild(0)).anchorMax.y < 1f, "HUD refresh lost the current page");
-                var shortPiece = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<Piece>();
-                var shortOriginal = shortPiece.m_description;
-                try
+                Lines(1);
+                Check(Fits() && Mathf.Abs(body.fontSize - 14f) < 0.1f && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f, "Short description should fit at 14pt");
+
+                Localization.instance.SetupLanguage("Korean");
+                Display(cultivate);
+                Check(body.text.Contains("지형 범위 조절") && body.textInfo.lineCount == 3 && Fits() &&
+                      Mathf.Abs(panel.rect.height - baseHeight) < 0.01f, "Korean Cultivate should fit in its native panel");
+                if (Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine"))
                 {
-                    shortPiece.m_description = "Short.";
-                    nativeSetup.Invoke(hud, new object[] { shortPiece });
-                    Check(body.pageToDisplay == 1 && !bar.gameObject.activeSelf, $"Short description retained previous layout: '{body.text}', page {body.pageToDisplay}/{body.textInfo.pageCount}, body {body.rectTransform.rect}");
+                    Display(pieces.Single(go => go && go.name == "VC_Soil_Fertilized").GetComponent<Piece>());
+                    Check(Fits() && body.text.Contains("%") && body.textInfo.lineCount > 2 &&
+                          Mathf.Abs(Bottom(costs) - costBottom) < 0.05f, "Cuisine soil bonuses should fit above the material row");
                 }
-                finally { shortPiece.m_description = shortOriginal; }
-                var loc = Localization.instance;
-                string language = loc.GetSelectedLanguage();
-                try
+
+                bool shrank = false;
+                int lines = 2;
+                for (; lines <= 12; ++lines)
                 {
-                    loc.SetupLanguage("Korean");
-                    target.m_description = desc;
-                    nativeSetup.Invoke(hud, new object[] { target });
-                    Check(body.text.Contains("미리보기 전환") && body.text.Contains("지형 범위 조절") &&
-                          body.textInfo.lineCount == 3 && body.textInfo.pageCount == 1 && !bar.gameObject.activeSelf,
-                        "Korean Cultivate and its controls should fit on one page");
+                    Lines(lines);
+                    if (panel.rect.height > baseHeight + 0.1f) break;
+                    shrank |= body.fontSize >= 9.99f && body.fontSize < 13.99f && Fits();
                 }
-                finally { loc.SetupLanguage(language); }
+                Check(shrank && lines <= 12 && Fits(), $"Expected shrinking before expansion: {lines} lines at {body.fontSize}, height {panel.rect.height}");
+                float added = panel.rect.height - baseHeight;
+                var lineInfo = body.textInfo.lineInfo;
+                float row = (lineInfo[0].baseline - lineInfo[1].baseline) * 10f / body.fontSize;
+                Check(Mathf.Abs(added - row) < row * 0.25f && Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f &&
+                      Mathf.Abs(Bottom(costs) - costBottom) < 0.05f && Mathf.Abs(Bottom(hud.m_buildSelection.rectTransform) - titleBottom - added) < 0.05f,
+                    $"Expected one extra row above fixed materials: added {added}, row {row}, body shift {Bottom(body.rectTransform) - bodyBottom}, cost shift {Bottom(costs) - costBottom}, title shift {Bottom(hud.m_buildSelection.rectTransform) - titleBottom}");
+                Lines(100);
+                float maxHeight = panel.rect.height;
+                Check(maxHeight > baseHeight && maxHeight <= 2f * baseHeight + 0.05f && !Fits() &&
+                      body.overflowMode == TMPro.TextOverflowModes.Ellipsis, "Very long descriptions must stop at the height limit");
+                Display(bench);
+                Check(Mathf.Abs(panel.rect.height - maxHeight) < 0.01f, "Repeated setup grew the panel");
+                if (menu)
+                {
+                    for (var t = menu; t; t = t.parent as RectTransform)
+                        if (!t.gameObject.activeSelf) { opened.Add(t.gameObject); t.gameObject.SetActive(true); }
+                    Display(bench);
+                    float top = Bottom(panel) + panel.rect.height;
+                    Check(panel.rect.height <= maxHeight + 0.01f && (top < Bottom(menu) || Mathf.Abs(panel.rect.height - baseHeight) < 0.01f),
+                        "Expansion overlapped the build menu");
+                }
+                Lines(1);
+                Check(Fits() && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f && Mathf.Abs(body.fontSize - 14f) < 0.1f,
+                    "Switching to a short description should restore native bounds");
+                Lines(100);
                 setting.SetSerializedValue("Off");
-                nativeSetup.Invoke(hud, new object[] { target });
-                Check(body.enableAutoSizing == originalAuto && body.overflowMode == originalOverflow, "Disabling pager did not restore native settings");
+                Display(bench);
+                Check(body.enableAutoSizing == originalAuto && body.fontSizeMin == originalMin && body.fontSizeMax == originalMax &&
+                      body.overflowMode == originalOverflow && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f &&
+                      Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f, "Disabling layout should restore original bounds and text settings");
             }
             finally
             {
-                target.m_description = desc;
+                bench.m_description = originalText;
+                Localization.instance.SetupLanguage(language);
                 setting.BoxedValue = saved;
                 foreach (var obj in opened) if (obj) obj.SetActive(false);
             }
             yield break;
-        }
-
-        private static void CheckDescriptionPointer(Type pager, object view, TMPro.TMP_Text body)
-        {
-            // The headless server has no rendered depth. Supply the sorted graphic hits
-            // to the real EventSystem while retaining the native HUD and canvas bounds.
-            var driver = new GameObject("Fixture pointer hits").AddComponent<FixtureRaycaster>();
-            var blocking = new GameObject("Overlapping window");
-            try
-            {
-                var rect = body.rectTransform;
-                var cam = body.canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : body.canvas.worldCamera;
-                var center = RectTransformUtility.WorldToScreenPoint(cam, rect.TransformPoint(rect.rect.center));
-                var method = pager.GetMethod("OwnsPointer", Instance);
-                bool Owns(Vector2 pos) => (bool)method.Invoke(view, new object[] { pos });
-                driver.Hits = new[] { body.gameObject };
-                Check(Owns(center) && !Owns(center + new Vector2(4096, 4096)), "Pointer escaped description bounds");
-                driver.Hits = new[] { blocking, body.gameObject };
-                Check(!Owns(center), "An overlapping control lost its wheel");
-                if (InventoryGui.instance && InventoryGui.instance.m_dropButton)
-                {
-                    driver.Hits = new[] { InventoryGui.instance.m_dropButton.gameObject, body.gameObject };
-                    Check(Owns(center), "The inventory outside-drop surface hid exposed text");
-                }
-            }
-            finally
-            {
-                driver.enabled = false;
-                UnityEngine.Object.Destroy(driver.gameObject);
-                UnityEngine.Object.Destroy(blocking);
-            }
         }
 
         internal IEnumerator CuisineSoils()
@@ -1343,16 +1349,6 @@ public static class NativePlantingProbe
 
     private static ZDO State(Component component) => component.GetComponent<ZNetView>().GetZDO();
     private static ZDO State(GameObject gameObject) => gameObject.GetComponent<ZNetView>().GetZDO();
-    private sealed class FixtureRaycaster : UnityEngine.EventSystems.BaseRaycaster
-    {
-        internal GameObject[] Hits = Array.Empty<GameObject>();
-        public override Camera eventCamera => null;
-        public override int sortOrderPriority => int.MaxValue;
-        public override void Raycast(UnityEngine.EventSystems.PointerEventData data, List<UnityEngine.EventSystems.RaycastResult> results)
-        {
-            foreach (var hit in Hits) results.Add(new UnityEngine.EventSystems.RaycastResult { module = this, gameObject = hit, index = results.Count });
-        }
-    }
 
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }
