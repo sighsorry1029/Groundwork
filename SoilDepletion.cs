@@ -35,6 +35,10 @@ internal static class SoilDepletion
             AccessTools.FieldRefAccess<TerrainComp, bool[]>("m_modifiedPaint");
         internal static readonly AccessTools.FieldRef<TerrainComp, Color[]> Mask =
             AccessTools.FieldRefAccess<TerrainComp, Color[]>("m_paintMask");
+        // 1.0.30 tracks which painted samples have finished accumulating snow.
+        internal static readonly AccessTools.FieldRef<TerrainComp, bool[]>? SnowSettled =
+            AccessTools.DeclaredField(typeof(TerrainComp), "m_snowSettled") is { } field
+                ? AccessTools.FieldRefAccess<TerrainComp, bool[]>(field) : null;
         internal static readonly AccessTools.FieldRef<TerrainComp, int> Operations =
             AccessTools.FieldRefAccess<TerrainComp, int>("m_operations");
         internal static readonly AccessTools.FieldRef<TerrainComp, Vector3> LastPoint =
@@ -359,8 +363,10 @@ internal static class SoilDepletion
         TerrainData.CheckLoad(compiler);
         var modified = TerrainData.Modified(compiler);
         var colors = TerrainData.Mask(compiler);
+        var settled = TerrainData.SnowSettled?.Invoke(compiler);
         int pitch = map.m_width + 1;
-        if (modified == null || colors == null || modified.Length != pitch * pitch || colors.Length != modified.Length) return;
+        if (modified == null || colors == null || modified.Length != pitch * pitch || colors.Length != modified.Length ||
+            (TerrainData.SnowSettled != null && settled?.Length != modified.Length)) return;
         var bounds = new Bounds();
         int changed = 0;
         var soil = CuisineCells.Active && SpecialCells.Count > 0 ? CuisineCells.Stroke.Begin(compiler) : null;
@@ -375,6 +381,7 @@ internal static class SoilDepletion
                 ? ValheimCuisineCompat.SpentCuisineColor(previous.a)
                 : new Color(0.6f, 127f / 255f, 0f, previous.a);
             modified[index] = true;
+            if (settled != null) settled[index] = false;
             if (SpecialCells.Contains(cell)) soil?.Spend(cell.x,cell.y);
             var center = map.VertexMaskToWorld(cell.x, cell.y) + new Vector3(0.5f, 0f, 0.5f) * map.m_scale;
             if (changed++ == 0) bounds.center = center;

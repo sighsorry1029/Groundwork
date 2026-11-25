@@ -837,13 +837,20 @@ public static class NativePlantingProbe
                     "Existing On configuration did not round-trip as the single-cell mode");
                 var first = Spawn(carrot, position).GetComponent<Plant>();
                 var second = Spawn(carrot, position + Vector3.right * 0.1f).GetComponent<Plant>();
+                var settled = (bool[])AccessTools.DeclaredField(typeof(TerrainComp), "m_snowSettled")?.GetValue(compiler);
+                map.WorldToVertexMask(position, out int col, out int row);
+                int cell = row * (map.m_width + 1) + col;
+                int neighbor = cell + (col < map.m_width ? 1 : -1);
+                if (settled != null) settled[cell] = settled[neighbor] = true;
                 first.Grow();
                 FinishFrame();
                 Check(map.IsCultivated(position), "Growing crop lost its shared soil");
+                Check(settled == null || settled[cell], "Protected soil lost its settled snow state");
                 second.Grow();
                 FinishFrame();
                 Check(!map.IsCultivated(position) && map.IsCultivated(position + Vector3.forward * map.m_scale),
                     "Maturity must consume exactly the sampled soil cell");
+                Check(settled == null || (!settled[cell] && settled[neighbor]), "Depletion did not invalidate snow on exactly the painted cell");
 
                 var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), position).GetComponent<Pickable>();
                 bush.m_respawnTimeMinutes = 0.01f;
