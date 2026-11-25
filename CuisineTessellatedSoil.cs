@@ -75,10 +75,12 @@ internal sealed class CuisineTessellatedSoil
     internal static bool Knows(Material source) => source && source.shader &&
         source.shader.name is "ValheimCuisine/SoilOverlay" or "Sprites/Default" or "UI/Default" or "Legacy Shaders/Particles/Alpha Blended";
 
-    internal bool Apply(MeshFilter filter, MeshRenderer renderer, Material source, Vector3 center, float radius)
+    internal bool Apply(MeshFilter filter, MeshRenderer renderer, Material source, Vector3 center, float radius,
+        CuisineCellRenderer.Region? grid = null)
     {
         Maps.Clear();
-        Heightmap.FindHeightmap(center, radius, Maps);
+        if (grid is { } region) Maps.Add(region.Tile);
+        else Heightmap.FindHeightmap(center, radius, Maps);
         tiles.Clear();
         indexEnds.Clear();
         Vertices.Clear(); Normals.Clear(); Tangents.Clear(); Colors.Clear(); Uv.Clear(); Coverage.Clear();
@@ -86,7 +88,7 @@ internal sealed class CuisineTessellatedSoil
         foreach (var tile in Maps)
         {
             if (!tile || tile.IsDistantLod || !tile.GetPaintMask()) continue;
-            if (!(tile.m_scale > 0) || radius / tile.m_scale > 64) return false;
+            if (!(tile.m_scale > 0) || (grid == null && radius / tile.m_scale > 64)) return false;
             var terrain = tile.GetComponent<MeshRenderer>()?.sharedMaterial;
             var geometry = tile.GetComponent<MeshFilter>()?.sharedMesh;
             if (!terrain || !terrain!.shader || terrain.shader.name != "Custom/Heightmap" ||
@@ -101,7 +103,7 @@ internal sealed class CuisineTessellatedSoil
             }
             if (TileColors.Count != geometry.vertexCount || TileNormals.Count != geometry.vertexCount ||
                 TileTangents.Count != geometry.vertexCount) return false;
-            AddTile(tile, center, radius);
+            AddTile(tile, center, radius, grid);
             tiles.Add(tile);
             indexEnds.Add(Triangles.Count);
         }
@@ -131,7 +133,9 @@ internal sealed class CuisineTessellatedSoil
         return true;
     }
 
-    private static void AddTile(Heightmap tile, Vector3 center, float radius)
+    internal void Release() => UnityEngine.Object.Destroy(mesh);
+
+    private static void AddTile(Heightmap tile, Vector3 center, float radius, CuisineCellRenderer.Region? grid)
     {
         int width = tile.m_width;
         float step = tile.m_scale;
@@ -140,13 +144,15 @@ internal sealed class CuisineTessellatedSoil
         int z0 = Mathf.Max(0, Mathf.FloorToInt((center.z - radius - origin.z) / step));
         int x1 = Mathf.Min(width, Mathf.CeilToInt((center.x + radius - origin.x) / step));
         int z1 = Mathf.Min(width, Mathf.CeilToInt((center.z + radius - origin.z) / step));
+        if (grid is { Quads: var rect }) { x0 = rect.xMin; x1 = rect.xMax; z0 = rect.yMin; z1 = rect.yMax; }
         for (int z = z0; z < z1; z++)
         for (int x = x0; x < x1; x++)
         {
             int bits = 0;
             for (int dz = 0; dz < 2; dz++)
             for (int dx = 0; dx < 2; dx++)
-                if (tile.IsCultivated(origin + new Vector3((x + .25f + dx * .5f) * step, 0, (z + .25f + dz * .5f) * step)))
+                if (grid is { } cells ? cells.Covers(x + dx,z + dz) :
+                    tile.IsCultivated(origin + new Vector3((x + .25f + dx * .5f) * step, 0, (z + .25f + dz * .5f) * step)))
                     bits |= 1 << (dx + 2 * dz);
             if (bits == 0) continue;
             int first = Vertices.Count;

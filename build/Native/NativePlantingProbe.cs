@@ -1199,14 +1199,16 @@ public static class NativePlantingProbe
                     var markers = ((IEnumerable)AccessTools.DeclaredField(markerType, "Active").GetValue(null)).Cast<Component>()
                         .Where(m => Vector3.Distance(m.transform.position, at) < 5f).ToArray();
                     foreach (var marker in markers) spawned.Add(marker.gameObject);
-                    Check(markers.Length == 1, "One stroke did not produce exactly one soil marker");
-                    var state = markers[0].GetComponent<ZNetView>().GetZDO();
+                    Check(markers.Length == 0 && UnityEngine.Object.FindObjectsByType(markerType, FindObjectsSortMode.None).Length == 0, "New soil spawned a native marker");
+                    var state = State(compiler);
                     float painted = (float)AccessTools.Field(typeof(TerrainComp), "m_lastOpRadius").GetValue(compiler);
                     var paintAt = (Vector3)AccessTools.Field(typeof(TerrainComp), "m_lastOpPoint").GetValue(compiler);
                     var offset = brush.m_halfOffset ? new Vector3(0.5f, 0, 0.5f) : Vector3.zero;
                     map.WorldToVertexMask(paintAt - offset, out int x, out int z);
                     var center = map.VertexMaskToWorld(x, z) + new Vector3(0.5f, 0, 0.5f) * map.m_scale;
-                    var markerAt = state.GetPosition();
+                    var cells = plugin.GetType().Assembly.GetType("Groundwork.CuisineCells", true);
+                    int Kind(Vector3 p) => (int)cells.GetMethod("At", Static).Invoke(null, new object[] { p });
+                    map.Poke(0, true);
                     TerrainOp.Settings RoundTrip(float radius)
                     {
                         var sender = (TerrainOp.Settings)AccessTools.DeclaredMethod(typeof(object), "MemberwiseClone").Invoke(brush, null);
@@ -1220,18 +1222,52 @@ public static class NativePlantingProbe
                     Check(decoded != null && Mathf.Approximately(decoded.m_paintRadius, wide) &&
                         RoundTrip(9f) == null && Mathf.Approximately(brush.m_paintRadius, nativeRadius),
                         "Cuisine brush wire range validation or shared prefab isolation failed");
-                    Check(Mathf.Approximately(painted, wide) && Mathf.Approximately(markerAt.x, center.x) &&
-                        Mathf.Approximately(markerAt.z, center.z), "Terrain compiler radius or painted texel center diverged from marker");
+                    Check(Mathf.Approximately(painted, wide) && Kind(center) == 1 && Kind(center + Vector3.right * (wide + 1f)) == 0, "Paid wide brush did not write the expected cells");
+                    var firstCrop = Spawn(ZNetScene.instance.GetPrefab("sapling_carrot"), center);
+                    Check(State(firstCrop).GetInt("VC_SoilIdx") == 1, "Cuisine did not tag a new crop from its terrain cell");
+                    var second = tool.m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_GoldenLoam");
+                    void PlaceSoil(GameObject prefab, Vector3 pos)
+                    {
+                        creating = true;
+                        try { Player.PlacePiece(prefab.GetComponent<Piece>(), pos + Vector3.up * 10f, Quaternion.identity, false); }
+                        finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                        map.Poke(0, true);
+                    }
+                    PlaceSoil(second, paintAt);
+                    Check(Kind(center) == 3 && Kind(center + Vector3.right * (wide - 1f)) == 1, "A partial overwrite removed outer cells");
+                    PlaceSoil(tool.m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "cultivate_v2"), paintAt);
+                    Check(Kind(center) == 0 && Kind(center + Vector3.right * (wide - 1f)) == 1 && State(firstCrop).GetInt("VC_SoilIdx") == 1,
+                        "Ordinary cultivation failed to erase just the painted cells or changed an existing crop");
                     Write("Cultivator:\n  VC_Soil_Fertilized:\n    range: {enabled: false}\n");
                     Check(RoundTrip(wide) != null && RoundTrip(9f) == null && RoundTrip(nativeRadius) != null && !ReadHud().Contains(previewHint),
-                        "A delayed paid stroke must match its marker across reload; new strokes must use the native brush");
+                        "A delayed paid stroke must keep its width across reload; new strokes must use the native brush");
                     Write("{}");
-                    AccessTools.DeclaredMethod(markerType, "Load").Invoke(markers[0], null);
-                    Check(Mathf.Approximately(state.GetFloat("VC_SoilRadius", -1f), wide) &&
-                        Mathf.Approximately((float)AccessTools.DeclaredPropertyGetter(markerType, "Radius").Invoke(markers[0], null), wide) &&
-                        state.GetInt("VC_SoilIdx", 0) == 1 && state.GetLong("VC_SoilTime", 0L) > 0L &&
+                    Check(state.GetByteArray("Groundwork.CuisineCells.v1") != null && Kind(center) == 0 &&
                         Mathf.Approximately(target.GetComponent<TerrainOp>().m_settings.m_paintRadius, nativeRadius),
-                        "Reloading the YAML lost the persisted marker settings or polluted the shared TerrainOp prefab");
+                        "YAML reload changed saved terrain or the shared brush");
+
+                    // A modded cultivator may provide a legacy TerrainModifier in place of the registered TerrainOp.
+                    // Reject that combination before suppressing marker placement for the world.
+                    var registry = (Dictionary<int,TerrainOp>)AccessTools.Field(typeof(ObjectDB),"m_terrainOpsByHash").GetValue(ObjectDB.instance);
+                    var hash = target.gameObject.name.GetStableHashCode();
+                    var registered = registry[hash];
+                    var selectMode = cells.GetMethod("SelectWorldMode",Static);
+                    registry.Remove(hash);
+                    try
+                    {
+                        selectMode.Invoke(null,new object[] { ZNet.instance });
+                        Check(!(bool)cells.GetProperty("Active",Static).GetValue(null), "Unsupported brush left cell soils active");
+                        PlaceSoil(second,paintAt);
+                        yield return null;
+                        var native = UnityEngine.Object.FindObjectsByType(markerType,FindObjectsSortMode.None).Cast<Component>()
+                            .Single(m => State(m).GetInt("VC_SoilIdx") == 3);
+                        spawned.Add(native.gameObject);
+                    }
+                    finally
+                    {
+                        registry[hash] = registered;
+                        selectMode.Invoke(null,new object[] { ZNet.instance });
+                    }
                 }
                 finally { mode.BoxedValue = oldMode; }
             }
@@ -1318,16 +1354,27 @@ public static class NativePlantingProbe
                 if (marker)
                 {
                     TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
-                    var placed = Spawn(marker, At(2, 0));
-                    State(placed).Set("VC_SoilRadius", scale * 1.4f);
-                    State(placed).Set("VC_SoilIdx", 1);
-                    Grow(0, 0);
-                    Finish();
-                    CheckCell(1, 0, Tilled);
-                    CheckCell(-1, 0, Dark);
-                    ZNetScene.instance.Destroy(placed);
-                    Finish();
-
+                    var special = Spawn(marker, origin);
+                    var state = State(special);
+                    state.Set("VC_SoilRadius", scale * 3f);
+                    state.Set("VC_SoilIdx", 1);
+                    state.Set("VC_SoilTime", ZNet.instance.GetTime().Ticks);
+                    var cells = mass.Assembly.GetType("Groundwork.CuisineCells", true);
+                    var import = cells.GetMethod("ImportLegacy", Static);
+                    import.Invoke(null, null);
+                    void ReloadCells()
+                    {
+                        foreach (var map in maps)
+                        {
+                            var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+                            AccessTools.DeclaredMethod(typeof(TerrainComp), "Load").Invoke(compiler, null);
+                        }
+                    }
+                    ReloadCells();
+                    int AtCell(int x) => (int)cells.GetMethod("At", Static).Invoke(null, new object[] { At(x,0) });
+                    Check(AtCell(0) == 1 && AtCell(1) == 1, "Legacy soil was not imported across the tile boundary");
+                    Grow(0, 0); Finish();
+                    CheckCell(0, 0, Tilled);
                     var enabled = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config[
                         new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Deplete ValheimCuisine Soil")];
                     var original = enabled.BoxedValue;
@@ -1335,30 +1382,15 @@ public static class NativePlantingProbe
                     {
                         enabled.SetSerializedValue("On");
                         setting.SetSerializedValue("On");
-                        TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
-                        var special = Spawn(marker, origin);
-                        var state = State(special);
-                        state.Set("VC_SoilRadius", scale * 3f);
-                        state.Set("VC_SoilIdx", 1);
-                        state.Set("VC_SoilTime", ZNet.instance.GetTime().Ticks);
-                        var id = state.m_uid;
-                        var component = special.GetComponents<Component>().Single(c => c.GetType().FullName == "ValheimCuisine.SoilMarker");
-                        var type = component.GetType();
-                        // Run the real marker lifecycle once now; this scenario is synchronous.
-                        AccessTools.DeclaredMethod(type, "Start").Invoke(component, null);
-                        var find = AccessTools.DeclaredMethod(type, "FindAt");
-                        var validate = AccessTools.DeclaredMethod(type, "CheckStillCultivated");
-                        object AtCell(int x) => find.Invoke(null, new object[] { At(x, 0) });
-                        Check(Equals(AtCell(0), component) && Equals(AtCell(1), component), "Missing baseline special soil effect");
                         Grow(0, 0);
                         Finish();
                         CheckCell(0, 0, c => { Color32 mask = c; return mask.r == 153 && mask.g == 127 && mask.b == 1; });
                         CheckCell(1, 0, Tilled);
-                        Check(AtCell(0) == null && Equals(AtCell(1), component), "Spent soil disabled the wrong effect cells");
+                        Check(AtCell(0) == 0 && AtCell(1) == 1, "Spent soil disabled the wrong effect cells");
                         enabled.SetSerializedValue("Off");
-                        for (int i = 0; i < 3; i++) validate.Invoke(component, null);
+                        ReloadCells();
                         Finish();
-                        Check(ZDOMan.instance.GetZDO(id) != null, "Spent center destroyed existing special soil after option changed");
+                        Check(ZDOMan.instance.GetZDO(state.m_uid) != null, "Spent center destroyed existing special soil after option changed");
 
                         var ordinary = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
                             .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "cultivate_v2").GetComponent<Piece>();
@@ -1371,11 +1403,13 @@ public static class NativePlantingProbe
                         }
                         Till(origin);
                         CheckCell(0, 0, Tilled);
-                        Check(Equals(AtCell(0), component) && ZDOMan.instance.GetZDO(id) != null,
-                            "Ordinary re-cultivation did not restore the effect with the original marker");
-                        // Retill a neighboring spent texel with neither the click nor
-                        // the marker's center spent. An ordinary second stroke still
-                        // replaces this marker once the whole footprint is healthy.
+                        Check(AtCell(0) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
+                            "Ordinary re-cultivation did not restore the original cell");
+                        var fertilizerSoil = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_Fertilized");
+                        creating = true;
+                        try { Player.PlacePiece(fertilizerSoil.GetComponent<Piece>(), origin + Vector3.up * 100f, Quaternion.identity, false); }
+                        finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                        Finish();
                         enabled.SetSerializedValue("On");
                         var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), At(1, 0)).GetComponent<Pickable>();
                         State(bush).Set("Groundwork.Cultivation.Planted", true);
@@ -1402,16 +1436,38 @@ public static class NativePlantingProbe
                         Check(bush.GetPicked(), "Planted berries regrew before re-tilling their spent Cuisine soil");
                         Till(edgeClick);
                         CheckCell(1, 0, Tilled);
-                        Check(Equals(AtCell(1), component) && ZDOMan.instance.GetZDO(id) != null,
-                            "A stroke touching the spent edge texel removed its healthy-center marker");
+                        Check(AtCell(1) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
+                            "A stroke touching a spent edge texel did not restore that cell");
                         update.Invoke(bush, null);
                         Finish();
                         Check(!bush.GetPicked(), "Re-tilling the Cuisine soil did not allow berry regrowth");
                         ZNetScene.instance.Destroy(bush.gameObject);
                         Till(edgeClick);
-                        Check(Equals(AtCell(1), component), "Re-tilling the next spent harvest cycle lost its marker");
+                        Check(AtCell(1) == 1, "Re-tilling after the next harvest failed to restore the cell");
                         Till(edgeClick);
-                        Check(ZDOMan.instance.GetZDO(id) == null, "Ordinary cultivation of healthy soil lost Cuisine's replacement behavior");
+                        import.Invoke(null, null);
+                        ReloadCells();
+                        Check(AtCell(1) == 0, "A cleared legacy cell returned after re-import");
+
+                        // Vanilla's unshifted 2.5 m search misses the west tile; the
+                        // effective, rounded brush still paints its shared edge sample.
+                        var border = southwest + Vector3.right * (size * .5f);
+                        var stage = new GameObject("half-offset brush fixture");
+                        stage.SetActive(false);
+                        spawned.Add(stage);
+                        var golden = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
+                            .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_GoldenLoam");
+                        var stamp = UnityEngine.Object.Instantiate(golden, border + new Vector3(2.7f,100f,.5f),Quaternion.identity,stage.transform);
+                        stamp.GetComponent<TerrainOp>().m_settings.m_paintRadius = 2.5f;
+                        stage.SetActive(true);
+                        Finish();
+                        foreach (var map in maps.Take(2))
+                        {
+                            map.WorldToVertexMask(border, out int col, out int row);
+                            var saved = (byte[])cells.GetMethod("CellsFor", Static).Invoke(null,new object[] { map });
+                            Check(saved != null && saved[row*(map.m_width+1)+col] == 3,
+                                "Half-offset brush missed a shared border on " + map.transform.position);
+                        }
                     }
                     finally { enabled.BoxedValue = original; setting.SetSerializedValue("ThreeByThree"); }
                 }

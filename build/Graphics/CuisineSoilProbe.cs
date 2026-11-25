@@ -60,7 +60,7 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
         cam.targetTexture = new RenderTexture(192, 192, 24, RenderTextureFormat.ARGB32);
         var vc = Chainloader.PluginInfos["XutzBR.ValheimCuisine"].Instance.GetType().Assembly;
         var soils = vc.GetType("ValheimCuisine.CultivatorSoils", true);
-        var markerType = vc.GetType("ValheimCuisine.SoilMarker", true);
+
         var soil = AccessTools.DeclaredMethod(soils, "GetByIndex").Invoke(null, new object[] { 3 });
         var original = (Material)(AccessTools.Field(soil.GetType(), "OverlayMaterial")?.GetValue(soil) ??
             AccessTools.Property(soil.GetType(), "OverlayMaterial").GetValue(soil));
@@ -68,30 +68,27 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
         original.color = Color.cyan;
         original.mainTexture = Texture2D.whiteTexture;
         if (original.HasProperty("_Glow")) original.SetFloat("_Glow", 1f);
-        var marker = new GameObject("surface probe marker").AddComponent(markerType);
-        marker.transform.position = center;
-        AccessTools.Property(markerType, "SoilIndex").SetValue(marker, 3);
-        AccessTools.Property(markerType, "Radius").SetValue(marker, 5f);
-        var rebuild = AccessTools.DeclaredMethod(markerType, "RebuildOverlay");
-        MeshRenderer Rebuild()
+        var groundwork = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.GetType().Assembly;
+        if (!(bool)AccessTools.Property(groundwork.GetType("Groundwork.CuisineCells"), "Active").GetValue(null))
+            throw new Exception("Cell soil integration is inactive");
+        var refresh = AccessTools.DeclaredMethod(groundwork.GetType("Groundwork.CuisineCellRenderer"), "Refresh");
+        MeshRenderer Draw(Heightmap map)
         {
-            var field = AccessTools.Field(markerType, "_overlay");
-            var old = (GameObject)field.GetValue(marker);
-            // Camera.Render below is synchronous, before Unity processes Destroy at end of frame.
-            if (old) old.SetActive(false);
-            rebuild.Invoke(marker, null);
-            var output = ((GameObject)field.GetValue(marker)).GetComponent<MeshRenderer>();
-            output.gameObject.layer = 30;
-            return output;
+            int pitch = map.m_width + 1;
+            var kinds = new byte[pitch * pitch];
+            map.WorldToVertexMask(center, out int cx, out int cz);
+            for (int z = Math.Max(0,cz-5); z <= Math.Min(map.m_width,cz+5); z++)
+            for (int x = Math.Max(0,cx-5); x <= Math.Min(map.m_width,cx+5); x++) kinds[z*pitch+x] = 3;
+            refresh.Invoke(null, new object[] { map, kinds });
+            return map.transform.Find("Groundwork Cuisine soil 3").GetComponent<MeshRenderer>();
         }
-        var flush = AccessTools.DeclaredMethod(Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.GetType().Assembly
-            .GetType("Groundwork.CuisineSoilOverlay", true), "Flush");
+        MeshRenderer Rebuild() => Draw(tile);
         var pixels = new Texture2D(192, 192, TextureFormat.RGB24, false);
         void Mode(bool enabled)
         {
             if (enabled) Shader.EnableKeyword("TESSELATION_ON"); else Shader.DisableKeyword("TESSELATION_ON");
             terrain.sharedMaterial.shader.maximumLOD = enabled ? 250 : 200;
-            flush.Invoke(null, null);
+            Rebuild();
         }
         Color32[] Capture()
         {
@@ -131,7 +128,7 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
             Mode(false);
             var overlay = Rebuild();
             var control = new GameObject("undraped control");
-            control.layer = 30; control.transform.position = center;
+            control.layer = 30; control.transform.position = tile.transform.position;
             control.AddComponent<MeshFilter>().sharedMesh = overlay.GetComponent<MeshFilter>().sharedMesh;
             control.AddComponent<MeshRenderer>().sharedMaterial = original;
             control.SetActive(false);
@@ -212,7 +209,7 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
         Rebuild();
         if (Coverage() < .99f) throw new Exception("Re-tilled center is missing");
 
-        // One marker can straddle two different terrain paint textures.
+        // Adjacent cell renderers must meet over the two different terrain paint textures.
         float span = tile.m_scale * tile.m_width;
         var nextZone = zone + Vector3.right * span;
         var neighbor = Heightmap.FindHeightmap(nextZone);
@@ -235,11 +232,11 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
             geometry.colors32 = new Color32[geometry.vertexCount];
         }
         center += Vector3.right * (span * .5f);
-        marker.transform.position = center;
+        Draw(neighbor);
         var crossing = Rebuild();
         cam.orthographicSize = 3;
         cam.transform.position = center + Vector3.up * 8;
-        if (crossing.GetComponent<MeshFilter>().sharedMesh.subMeshCount != 2 || Coverage() < .99f)
+        if (crossing.GetComponent<MeshFilter>().sharedMesh.subMeshCount != 1 || Coverage() < .99f)
             throw new Exception("Gap at terrain tile boundary");
     }
 }

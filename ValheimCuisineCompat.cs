@@ -58,6 +58,8 @@ internal static partial class ValheimCuisineCompat
             BindMarkerPlacement(harmony, soils!);
             BindDepletion(harmony, soils);
         }
+        if (PlantingAvailable && CanProtectSoil && isOrdinaryCultivate != null)
+            CuisineCells.Install(harmony, assembly);
         CuisineSoilOverlay.Install(harmony, assembly);
     }
 
@@ -100,6 +102,7 @@ internal static partial class ValheimCuisineCompat
 
     internal static void Shutdown()
     {
+        CuisineCells.Shutdown();
         CuisineSoilOverlay.Clear();
         ClearDepletion();
         ShutdownCosts();

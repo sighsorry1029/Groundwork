@@ -226,24 +226,28 @@ internal static class CuisineSoilOverlay
 
     // Build on the main thread at placement/load and on changes in the affected zone.
     // A texel spans the four adjacent half-quads around a HEIGHT vertex.
-    internal static bool Fit(Mesh mesh, Vector3 center, float radius)
+    internal static bool Fit(Mesh mesh, Vector3 center, float radius) => FitRegion(mesh, center, radius, null);
+
+    internal static bool FitRegion(Mesh mesh, Vector3 center, float radius, CuisineCellRenderer.Region? grid)
     {
-        if (!Supported(radius)) return false;
+        if (grid == null && !Supported(radius)) return false;
         Maps.Clear();
-        Heightmap.FindHeightmap(center, radius, Maps);
+        if (grid is { } region) Maps.Add(region.Tile);
+        else Heightmap.FindHeightmap(center, radius, Maps);
         Vertices.Clear(); Indices.Clear(); Triangles.Clear(); UV.Clear(); Colors.Clear();
         bool loaded = false;
         foreach (var map in Maps)
         {
             if (!map || map.IsDistantLod || !map.GetPaintMask()) continue;
             float step = map.m_scale;
-            if (!(step > 0f) || radius / step > 64f) return false;
+            if (!(step > 0f) || (grid == null && radius / step > 64f)) return false;
             loaded = true;
             Vector3 origin = map.transform.position - center - new Vector3(map.m_width * step * 0.5f, 0f, map.m_width * step * 0.5f);
             int x0 = Math.Max(0, Mathf.FloorToInt((-radius - origin.x) / step));
             int z0 = Math.Max(0, Mathf.FloorToInt((-radius - origin.z) / step));
             int x1 = Math.Min(map.m_width, Mathf.CeilToInt((radius - origin.x) / step));
             int z1 = Math.Min(map.m_width, Mathf.CeilToInt((radius - origin.z) / step));
+            if (grid is { Quads: var rect }) { x0 = rect.xMin; x1 = rect.xMax; z0 = rect.yMin; z1 = rect.yMax; }
             for (int z = z0; z < z1; z++)
             for (int x = x0; x < x1; x++)
             {
@@ -260,7 +264,7 @@ internal static class CuisineSoilOverlay
                 {
                     float u = dx * 0.5f, v = dz * 0.5f;
                     var sample = center + origin + new Vector3((x + u + 0.25f) * step, 0f, (z + v + 0.25f) * step);
-                    if (!map.IsCultivated(sample)) continue;
+                    if (grid is { } cells ? !cells.Covers(x + dx,z + dz) : !map.IsCultivated(sample)) continue;
                     var a = At(u, v);
                     var b = At(u + 0.5f, v);
                     var c = At(u, v + 0.5f);

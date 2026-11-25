@@ -139,7 +139,8 @@ public class GroundworkPlugin : BaseUnityPlugin
     private void LateUpdate()
     {
         SoilDepletion.Flush();
-        if (ValheimCuisineCompat.Installed) CuisineSoilOverlay.Flush();
+        if (CuisineCells.Active) CuisineCells.Flush();
+        else if (ValheimCuisineCompat.Installed) CuisineSoilOverlay.Flush();
     }
 
     public void OnDestroy()

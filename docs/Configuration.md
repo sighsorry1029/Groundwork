@@ -105,11 +105,15 @@ Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover
 
 With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Each of Cuisine's six soils supports a flat `cost:` or a choice of materials under `cost: !or`. Removing the override restores Cuisine's live price. Cuisine controls soil availability, effects, mushroom recipes and harvest returns.
 
-G toggles the soil preview at Cuisine's original radius. Add `range: {enabled: true, min: 1, max: 8}` under an individual soil to enable Alt + wheel. The painted ground and Cuisine's effect marker use the same brush center and radius. Larger brushes scale costs by area using the same factors as other Groundwork tools. Existing markers keep the radius they were placed with. Use `range: {enabled: false}` to keep Cuisine's native placement and preview for that soil.
+G toggles the soil preview at Cuisine's original radius. Add `range: {enabled: true, min: 1, max: 8}` under an individual soil to enable Alt + wheel. Larger brushes scale costs by area using the same factors as other Groundwork tools. Use `range: {enabled: false}` for Cuisine's native brush size and preview.
+
+With compatible versions of Groundwork and Cuisine on the server and clients, special soil follows the terrain cells you paint. A different soil replaces just the painted part of a bed. Ordinary cultivation, paths and grass can clear individual cells. A tool that only raises or levels the ground keeps the soil underneath. A crop keeps the soil bonus it received when planted.
+
+When the host opens an existing world, Groundwork reads Cuisine's saved markers using their original radius and placement order. New strokes are saved on terrain tiles. If you later remove Groundwork, Cuisine can still read the old markers and the bonuses on existing crops. It cannot display new cell-based beds or apply their effects to future plantings. Terrain editors that write the paint texture directly can bypass cell tracking.
 
 Groundwork checks Cuisine's soil restrictions at each grid or batch planting position. Cuisine can allow a crop outside its usual biome unless the server sets an explicit biome in `plants.yml`.
 
-Cuisine soil is protected from depletion by default. To make it wear out, enable both `Deplete Soil On Maturity` (1×1 or 3×3) and `Deplete ValheimCuisine Soil`. A spent cell loses its soil texture and effect. Its ripe crop can still be harvested. Use ordinary Cultivate on the spent ground to restore the same soil effect and allow planted forage to regrow. Other cultivated cells under the marker keep their effects. Applying a different special soil still uses Cuisine's replacement rules.
+Cuisine soil is protected from depletion by default. To make it wear out, enable both `Deplete Soil On Maturity` (1×1 or 3×3) and `Deplete ValheimCuisine Soil`. A spent cell loses its soil texture and effect. Its ripe crop can still be harvested. Use ordinary Cultivate on a spent cell to restore the original soil and allow planted forage to regrow. The same stroke turns healthy special soil within its footprint back into ordinary cultivated soil.
 
 `Groundwork.yml` groups settings by tool and action. This example sets the base price of Raise Ground to two stone and allows a radius from 1 to 5 meters. It also increases the digging caps for the Blackmetal Pickaxe.
 

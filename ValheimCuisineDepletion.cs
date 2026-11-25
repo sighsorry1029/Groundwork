@@ -105,7 +105,7 @@ internal static partial class ValheimCuisineCompat
     {
         __state = retill;
         retill = null;
-        if (isOrdinaryCultivate == null || !piece || !isOrdinaryCultivate(piece.gameObject.name) ||
+        if (CuisineCells.Active || isOrdinaryCultivate == null || !piece || !isOrdinaryCultivate(piece.gameObject.name) ||
             activeSoilMarkers == null || activeSoilMarkers.Count == 0) return;
         retill = new Retill(piece.gameObject.name, pos);
         // Cuisine also recognizes the old TerrainModifier cultivate piece. This one

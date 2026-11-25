@@ -24,6 +24,7 @@ internal static partial class ValheimCuisineCompat
 
     private static void InitializeCostSync()
     {
+        CuisineCells.InitializeModeSync();
         synced = new(GroundworkPlugin.ConfigSync, "groundwork_valheimcuisine_costs", "");
         synced.ValueChanged += ApplySyncedCosts;
     }

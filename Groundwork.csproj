@@ -477,6 +477,10 @@
     <Compile Include="ValheimCuisineCompat.cs" />
     <Compile Include="ValheimCuisineCosts.cs" />
     <Compile Include="CuisineSoilOverlay.cs" />
+    <Compile Include="CuisineCells.cs" />
+    <Compile Include="CuisineCellBinding.cs" />
+    <Compile Include="CuisineCellPaint.cs" />
+    <Compile Include="CuisineCellRenderer.cs" />
     <Compile Include="CuisineTessellatedSoil.cs" />
     <Compile Include="FertilizerOwnership.cs" />
     <Compile Include="CultivationSystem.cs" />
