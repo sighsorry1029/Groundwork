@@ -53,7 +53,11 @@ internal static partial class ValheimCuisineCompat
             soilRadius = (Func<float>)AccessTools.DeclaredPropertyGetter(soils, "SoilRadius").CreateDelegate(typeof(Func<float>));
         }
         catch (Exception e) { GroundworkPlugin.ModLogger.LogWarning($"Soil depletion suspended while Cuisine soil cannot be identified: {e.GetBaseException().Message}"); }
-        if (soilRadius != null) BindMarkerPlacement(harmony, soils!);
+        if (soilRadius != null)
+        {
+            BindMarkerPlacement(harmony, soils!);
+            BindDepletion(harmony, soils);
+        }
         CuisineSoilOverlay.Install(harmony, assembly);
     }
 
@@ -97,6 +101,7 @@ internal static partial class ValheimCuisineCompat
     internal static void Shutdown()
     {
         CuisineSoilOverlay.Clear();
+        ClearDepletion();
         ShutdownCosts();
         Installed = false;
         canPlant = ignoreBiome = null;

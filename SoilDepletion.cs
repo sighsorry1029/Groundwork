@@ -17,6 +17,7 @@ internal static class SoilDepletion
     private static readonly Dictionary<Heightmap, Dictionary<Vector2i, bool>> Pending = new();
     private static readonly List<Heightmap> Maps = new();
     private static readonly HashSet<Vector2s> Sectors = new();
+    private static readonly HashSet<Vector2i> CuisineCells = new();
     private static readonly List<ZDO> Objects = new();
     private static readonly List<ZDOID> Expired = new();
     private static float nextExpiryCheck, nextWarning;
@@ -281,12 +282,13 @@ internal static class SoilDepletion
                 if (!map) continue;
                 var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
                 if (!compiler || !compiler.IsOwner()) continue;
+                CuisineCells.Clear();
                 ExcludeOccupiedCells(map, pair.Value);
                 if (pair.Value.Count != 0) Paint(compiler, map, pair.Value.Keys);
             }
         }
         catch (Exception error) { Warn(error); }
-        finally { Positions.Clear(); Maps.Clear(); Pending.Clear(); Sectors.Clear(); Objects.Clear(); }
+        finally { Positions.Clear(); Maps.Clear(); Pending.Clear(); Sectors.Clear(); Objects.Clear(); CuisineCells.Clear(); }
     }
 
     private static void ExcludeOccupiedCells(Heightmap map, Dictionary<Vector2i, bool> cells)
@@ -324,7 +326,9 @@ internal static class SoilDepletion
                     var corner = map.VertexMaskToWorld(col, row);
                     float dx = at.x - Mathf.Clamp(at.x, corner.x, corner.x + map.m_scale);
                     float dz = at.z - Mathf.Clamp(at.z, corner.z, corner.z + map.m_scale);
-                    if (dx * dx + dz * dz <= r * r) cells.Remove(tile);
+                    if (dx * dx + dz * dz > r * r) continue;
+                    if (ValheimCuisineCompat.CanDepleteCuisine) CuisineCells.Add(tile);
+                    else cells.Remove(tile);
                 }
                 continue;
             }
@@ -355,7 +359,9 @@ internal static class SoilDepletion
             if (previous.g <= 0.5f) continue;
             // grass_dark is (0.6, 0.5, 0). Use byte 127 so an 8-bit texture stays
             // below IsCultivated's threshold. Alpha belongs to the existing terrain.
-            colors[index] = new Color(0.6f, 127f / 255f, 0f, previous.a);
+            colors[index] = CuisineCells.Contains(cell)
+                ? ValheimCuisineCompat.SpentCuisineColor(previous.a)
+                : new Color(0.6f, 127f / 255f, 0f, previous.a);
             modified[index] = true;
             var center = map.VertexMaskToWorld(cell.x, cell.y) + new Vector3(0.5f, 0f, 0.5f) * map.m_scale;
             if (changed++ == 0) bounds.center = center;
@@ -376,6 +382,7 @@ internal static class SoilDepletion
         Positions.Clear();
         ForageCycles = new();
         Pending.Clear();
+        CuisineCells.Clear();
         Maps.Clear();
         Objects.Clear();
         Sectors.Clear();

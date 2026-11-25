@@ -462,6 +462,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<Toggle> EnableCultivationYaml = null!;
         internal ConfigEntry<SoilDepletionMode> DepleteSoilOnMaturity = null!;
+        internal ConfigEntry<Toggle> DepleteCuisineSoil = null!;
         internal ConfigEntry<Toggle> ReturnForageSeed = null!;
         internal ConfigEntry<Toggle> EnableFertilizer = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
@@ -496,6 +497,8 @@ public class GroundworkPlugin : BaseUnityPlugin
                 "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
             DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off,
                 "When a crop or planted forage that needs cultivated soil ripens, turn the soil under it into dark grass. On (1×1) affects its root cell. ThreeByThree (3×3) also affects cultivated neighbors unless another plant, crop or planted forage is rooted there. Cultivate the root cell again to replant or regrow.", synchronizedSetting: true);
+            DepleteCuisineSoil = plugin.config(plantsAndForagingGroup, "Deplete ValheimCuisine Soil", Toggle.Off,
+                "Include special ValheimCuisine soils in Deplete Soil On Maturity. Re-till spent ground with the ordinary Cultivate tool to restore that cell and keep the surrounding soil.", synchronizedSetting: true);
             SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
                 new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
                     new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);

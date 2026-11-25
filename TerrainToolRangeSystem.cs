@@ -2991,6 +2991,7 @@ internal static class TerrainOpAwakeTerrainToolRangePatch
     private static void Prefix(TerrainOp __instance, out TerrainToolRangeSystem.TerrainOpSettingsState? __state)
     {
         __state = TerrainToolRangeSystem.PrepareTerrainOp(__instance);
+        ValheimCuisineCompat.CaptureRetill(__instance);
     }
 
     private static void Finalizer(TerrainOp __instance, TerrainToolRangeSystem.TerrainOpSettingsState? __state)

@@ -107,7 +107,9 @@ With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groun
 
 G toggles the soil preview at Cuisine's original radius. Add `range: {enabled: true, min: 1, max: 8}` under an individual soil to enable Alt + wheel. The painted ground and Cuisine's effect marker use the same brush center and radius. Larger brushes scale costs by area using the same factors as other Groundwork tools. Existing markers keep the radius they were placed with. Use `range: {enabled: false}` to keep Cuisine's native placement and preview for that soil.
 
-Groundwork checks Cuisine's soil restrictions at each grid or batch planting position. Cuisine can allow a crop outside its usual biome unless the server sets an explicit biome in `plants.yml`. Soil depletion preserves cultivated cells covered by Cuisine soil.
+Groundwork checks Cuisine's soil restrictions at each grid or batch planting position. Cuisine can allow a crop outside its usual biome unless the server sets an explicit biome in `plants.yml`.
+
+Cuisine soil is protected from depletion by default. To make it wear out, enable both `Deplete Soil On Maturity` (1×1 or 3×3) and `Deplete ValheimCuisine Soil`. A spent cell loses its soil texture and effect. Its ripe crop can still be harvested. Use ordinary Cultivate on the spent ground to restore the same soil effect and allow planted forage to regrow. Other cultivated cells under the marker keep their effects. Applying a different special soil still uses Cuisine's replacement rules.
 
 `Groundwork.yml` groups settings by tool and action. This example sets the base price of Raise Ground to two stone and allows a radius from 1 to 5 meters. It also increases the digging caps for the Blackmetal Pickaxe.
 

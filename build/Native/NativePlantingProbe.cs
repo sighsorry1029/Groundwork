@@ -1309,6 +1309,93 @@ public static class NativePlantingProbe
                     CheckCell(-1, 0, Dark);
                     ZNetScene.instance.Destroy(placed);
                     Finish();
+
+                    var enabled = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config[
+                        new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Deplete ValheimCuisine Soil")];
+                    var original = enabled.BoxedValue;
+                    try
+                    {
+                        enabled.SetSerializedValue("On");
+                        setting.SetSerializedValue("On");
+                        TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
+                        var special = Spawn(marker, origin);
+                        var state = State(special);
+                        state.Set("VC_SoilRadius", scale * 3f);
+                        state.Set("VC_SoilIdx", 1);
+                        state.Set("VC_SoilTime", ZNet.instance.GetTime().Ticks);
+                        var id = state.m_uid;
+                        var component = special.GetComponents<Component>().Single(c => c.GetType().FullName == "ValheimCuisine.SoilMarker");
+                        var type = component.GetType();
+                        // Run the real marker lifecycle once now; this scenario is synchronous.
+                        AccessTools.DeclaredMethod(type, "Start").Invoke(component, null);
+                        var find = AccessTools.DeclaredMethod(type, "FindAt");
+                        var validate = AccessTools.DeclaredMethod(type, "CheckStillCultivated");
+                        object AtCell(int x) => find.Invoke(null, new object[] { At(x, 0) });
+                        Check(Equals(AtCell(0), component) && Equals(AtCell(1), component), "Missing baseline special soil effect");
+                        Grow(0, 0);
+                        Finish();
+                        CheckCell(0, 0, c => { Color32 mask = c; return mask.r == 153 && mask.g == 127 && mask.b == 1; });
+                        CheckCell(1, 0, Tilled);
+                        Check(AtCell(0) == null && Equals(AtCell(1), component), "Spent soil disabled the wrong effect cells");
+                        enabled.SetSerializedValue("Off");
+                        for (int i = 0; i < 3; i++) validate.Invoke(component, null);
+                        Finish();
+                        Check(ZDOMan.instance.GetZDO(id) != null, "Spent center destroyed existing special soil after option changed");
+
+                        var ordinary = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
+                            .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "cultivate_v2").GetComponent<Piece>();
+                        void Till(Vector3 position)
+                        {
+                            creating = true;
+                            try { Player.PlacePiece(ordinary, position, Quaternion.identity, doAttack: false); }
+                            finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                            Finish();
+                        }
+                        Till(origin);
+                        CheckCell(0, 0, Tilled);
+                        Check(Equals(AtCell(0), component) && ZDOMan.instance.GetZDO(id) != null,
+                            "Ordinary re-cultivation did not restore the effect with the original marker");
+                        // Retill a neighboring spent texel with neither the click nor
+                        // the marker's center spent. An ordinary second stroke still
+                        // replaces this marker once the whole footprint is healthy.
+                        enabled.SetSerializedValue("On");
+                        var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), At(1, 0)).GetComponent<Pickable>();
+                        State(bush).Set("Groundwork.Cultivation.Planted", true);
+                        bush.m_respawnTimeMinutes = 0.01f;
+                        var update = AccessTools.DeclaredMethod(typeof(Pickable), "UpdateRespawn");
+                        void Harvest(long when)
+                        {
+                            bush.SetPicked(true);
+                            State(bush).Set(ZDOVars.s_pickedTime, when);
+                            AccessTools.Field(typeof(Pickable), "m_pickedTime").SetValue(bush, when);
+                        }
+                        long cycle = ZNet.instance.GetTime().AddMinutes(-1).Ticks;
+                        Harvest(cycle);
+                        update.Invoke(bush, null);
+                        Finish();
+                        Check(!bush.GetPicked(), "Depleting Cuisine soil hid the ripe planted berries");
+                        CheckCell(0, 0, Tilled);
+                        CheckCell(1, 0, Dark);
+                        CheckCell(0, -1, Tilled);
+                        var edgeClick = At(0, -1);
+                        Check(Heightmap.FindHeightmap(edgeClick).IsCultivated(edgeClick), "The retill click must hit a healthy cell");
+                        Harvest(cycle + TimeSpan.TicksPerSecond);
+                        update.Invoke(bush, null);
+                        Check(bush.GetPicked(), "Planted berries regrew before re-tilling their spent Cuisine soil");
+                        Till(edgeClick);
+                        CheckCell(1, 0, Tilled);
+                        Check(Equals(AtCell(1), component) && ZDOMan.instance.GetZDO(id) != null,
+                            "A stroke touching the spent edge texel removed its healthy-center marker");
+                        update.Invoke(bush, null);
+                        Finish();
+                        Check(!bush.GetPicked(), "Re-tilling the Cuisine soil did not allow berry regrowth");
+                        ZNetScene.instance.Destroy(bush.gameObject);
+                        Till(edgeClick);
+                        Check(Equals(AtCell(1), component), "Re-tilling the next spent harvest cycle lost its marker");
+                        Till(edgeClick);
+                        Check(ZDOMan.instance.GetZDO(id) == null, "Ordinary cultivation of healthy soil lost Cuisine's replacement behavior");
+                    }
+                    finally { enabled.BoxedValue = original; setting.SetSerializedValue("ThreeByThree"); }
                 }
 
                 TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
