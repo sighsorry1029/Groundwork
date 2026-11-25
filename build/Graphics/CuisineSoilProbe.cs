@@ -37,6 +37,14 @@ public sealed class CuisineSoilProbe : BaseUnityPlugin
 
     private void Measure()
     {
+        if (Environment.GetCommandLineArgs().Contains("-gw-expect-snow-fix"))
+        {
+            var paintMethod = AccessTools.DeclaredMethod(typeof(TerrainComp), "PaintCleared");
+            var transpilers = Harmony.GetPatchInfo(paintMethod)?.Transpilers;
+            if (transpilers == null || !transpilers.Any(p => p.owner == "sighsorry.Groundwork") ||
+                !transpilers.Any(p => p.owner == "sighsorry.blastedswimmingtarredbugfix.SnowRebuild"))
+                throw new Exception("Expected both Groundwork and BlastedSwimmingTarredBugFix paint transpilers");
+        }
         // Fix the world coordinates as well as the paint. The displacement phase
         // is world-space and a random player's spawn is a poor regression control.
         var zone = ZoneSystem.GetZonePos(ZoneSystem.GetZone(Vector3.zero));

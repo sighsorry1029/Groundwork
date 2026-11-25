@@ -85,6 +85,8 @@ internal static partial class CuisineCells
         void Hook(MethodInfo original, MethodInfo callback, HarmonyPatchType kind)
         {
             var patch = new HarmonyMethod(callback);
+            // HarmonyX can register a callback before rebuilding the wrapper throws.
+            installed.Add((original, callback));
             switch (kind)
             {
                 case HarmonyPatchType.Prefix: harmony.Patch(original, prefix: patch); break;
@@ -93,7 +95,6 @@ internal static partial class CuisineCells
                 case HarmonyPatchType.Finalizer: harmony.Patch(original, finalizer: patch); break;
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
-            installed.Add((original, callback));
         }
         try
         {
@@ -168,7 +169,15 @@ internal static partial class CuisineCells
         catch (Exception e)
         {
             ClearBinding();
-            for (int i = installed.Count - 1; i >= 0; --i) harmony.Unpatch(installed[i].Original, installed[i].Callback);
+            for (int i = installed.Count - 1; i >= 0; --i)
+            {
+                var (original, callback) = installed[i];
+                try { harmony.Unpatch(original, callback); }
+                catch (Exception cleanup)
+                {
+                    GroundworkPlugin.ModLogger.LogWarning($"Could not remove Cuisine hook {callback.Name} from {original.Name}: {cleanup.GetBaseException().Message}");
+                }
+            }
             GroundworkPlugin.ModLogger.LogWarning($"Keeping Cuisine marker soils: {e.GetBaseException().Message}");
         }
     }

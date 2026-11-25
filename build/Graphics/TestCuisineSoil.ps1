@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$CuisineDll,
       [string]$GamePath = 'C:/Program Files (x86)/Steam/steamapps/common/Valheim',
-      [ValidateSet('d3d11','vulkan')][string]$GraphicsApi = 'd3d11')
+      [ValidateSet('d3d11','vulkan')][string]$GraphicsApi = 'd3d11',
+      [string]$SnowFixDll)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('gw-soil-client-' + [guid]::NewGuid().ToString('N'))
 dotnet build "$PSScriptRoot/Groundwork.GraphicsTests.csproj" -c Debug "-p:GamePath=$GamePath"
@@ -14,7 +15,12 @@ Get-ChildItem -LiteralPath $GamePath -File | Where-Object {
 } | Copy-Item -Destination $root
 Get-ChildItem -LiteralPath "$GamePath/BepInEx/core" -File | Copy-Item -Destination "$root/BepInEx/core"
 Copy-Item -LiteralPath "$PSScriptRoot/../../bin/Debug/Groundwork.dll",$CuisineDll,"$PSScriptRoot/bin/Debug/net48/Groundwork.GraphicsTests.dll" -Destination "$root/BepInEx/plugins"
-$process = Start-Process -FilePath "$root/valheim.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-batchmode -force-$GraphicsApi -gw-soil-probe -savedir `"$root/savedata`" -logFile `"$root/unity.log`" -screen-fullscreen 0 -screen-width 640 -screen-height 480"
+$snowFlag = ''
+if ($SnowFixDll) {
+    Copy-Item -LiteralPath $SnowFixDll -Destination "$root/BepInEx/plugins"
+    $snowFlag = '-gw-expect-snow-fix'
+}
+$process = Start-Process -FilePath "$root/valheim.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-batchmode -force-$GraphicsApi -gw-soil-probe $snowFlag -savedir `"$root/savedata`" -logFile `"$root/unity.log`" -screen-fullscreen 0 -screen-width 640 -screen-height 480"
 Write-Host "Graphics probe: $root"
 try {
     $deadline = (Get-Date).AddMinutes(4)

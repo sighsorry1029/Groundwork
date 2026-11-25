@@ -182,21 +182,22 @@ internal static partial class CuisineCells
                 (packet[0] | packet[1] << 8) != map.m_width + 1)) return null;
             return canAdd || cells != null ? new Stroke(compiler, map, zdo, cells) : null;
         }
-        internal void Paint(int x, int z, byte kind, bool plain, bool tagged)
+        internal void Paint(int index, byte kind, bool plain, bool tagged)
         {
-            int pitch = map.m_width + 1, index = z * pitch + x;
             byte old = (changed ?? previous)?[index] ?? 0;
             // A neighboring terrain owner can already have spread the green paint
             // into a shared edge texel. The stored spent bit survives that write.
             if (plain && ((old & Spent) != 0 || tagged)) kind = (byte)(old & ~Spent);
             if (old == kind) return;
+            int pitch = map.m_width + 1;
             changed ??= previous == null ? new byte[pitch * pitch] : (byte[])previous.Clone();
             changed[index] = kind;
         }
         internal void Spend(int x, int z)
         {
-            byte old = previous?[z * (map.m_width + 1) + x] ?? 0;
-            if (old != 0) Paint(x, z, (byte)(old | Spent), false, false);
+            int index = z * (map.m_width + 1) + x;
+            byte old = previous?[index] ?? 0;
+            if (old != 0) Paint(index, (byte)(old | Spent), false, false);
         }
         internal void Commit()
         {
@@ -233,6 +234,7 @@ internal static partial class CuisineCells
 
     private static void SelectWorldMode(ZNet __instance)
     {
+        if (!bound) return;
         var tile = ZoneSystem.instance?.m_zonePrefab?.GetComponentInChildren<Heightmap>();
         worldSupportsCells = tile && tile!.m_width is > 0 and < 256 && tile.m_scale > 0 &&
             Mathf.Approximately(tile.m_width * tile.m_scale, ZoneSystem.instance!.m_zoneSize) &&

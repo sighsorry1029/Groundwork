@@ -111,54 +111,75 @@ internal static class CuisineCellPaint
         op.PlainCultivate = (op.Hash == Cultivate || op.Hash == CultivateV2) && settings.m_paintType == TerrainModifier.PaintType.Cultivate;
         op.Stroke = CuisineCells.Stroke.Begin(__instance, op.Kind != 0);
     }
-    private static void Observe(int x, int z, float weight, Color before, Color after)
+    private static void Observe(int index, float weight, Color before, Color after)
     {
         var op = current;
         if (op?.Stroke == null || !(weight > 0f) || (op.Kind != 0 && ((Color32)after).g <= 127)) return;
         Color32 old = before;
-        op.Stroke.Paint(x, z, op.Kind, op.PlainCultivate, old.r == 153 && old.g == 127 && old.b == 1);
+        op.Stroke.Paint(index, op.Kind, op.PlainCultivate, old.r == 153 && old.g == 127 && old.b == 1);
     }
+    // SnowRebuild validates the unmodified brush before wrapping its array writes.
+    [HarmonyAfter("sighsorry.blastedswimmingtarredbugfix.SnowRebuild")]
     private static IEnumerable<CodeInstruction> Instrument(IEnumerable<CodeInstruction> source, ILGenerator generator)
     {
         var code = source.ToList();
         static bool Helper(CodeInstruction i, string name) => i.opcode == OpCodes.Call && i.operand is MethodInfo m &&
             m.DeclaringType == typeof(TerrainComp) && m.Name.StartsWith("<PaintCleared>g__" + name + "|", StringComparison.Ordinal);
-        static bool Coordinate(CodeInstruction i, string name) => i.opcode == OpCodes.Ldfld && i.operand is FieldInfo f &&
-            f.DeclaringType?.DeclaringType == typeof(TerrainComp) && f.FieldType == typeof(int) && f.Name == name;
         static bool Local(CodeInstruction i) => i.IsLdloc();
         static CodeInstruction Copy(CodeInstruction i) => new(i.opcode, i.operand);
-        int read = Enumerable.Range(5, code.Count - 6).Single(i => Helper(code[i], "getMask") && code[i + 1].opcode == OpCodes.Stfld &&
-            code[i + 1].operand is FieldInfo f && f.FieldType == typeof(Color) && Local(code[i - 5]) && Coordinate(code[i - 4], "x") &&
-            Local(code[i - 3]) && Coordinate(code[i - 2], "y") && Local(code[i - 1]));
+        var alpha = AccessTools.DeclaredField(typeof(Color), nameof(Color.a));
+        var mask = AccessTools.DeclaredField(typeof(TerrainComp), "m_paintMask");
+        // The brush saves the original alpha before modifying the three channels.
+        int read = Enumerable.Range(1, code.Count - 2).Single(i => code[i].opcode == OpCodes.Ldfld &&
+            code[i].operand is FieldInfo f && f.FieldType == typeof(Color) && f.DeclaringType?.DeclaringType == typeof(TerrainComp) &&
+            code[i + 1].LoadsField(alpha) && Local(code[i - 1]));
         var channels = Enumerable.Range(read + 1, code.Count - read - 2).Where(i => Helper(code[i], "modifyTerrainValue")).ToArray();
         if (channels.Length != 3 || channels.Any(i => !Local(code[i - 5]) || code[i - 5].opcode != code[channels[0] - 5].opcode ||
             !Equals(code[i - 5].operand, code[channels[0] - 5].operand))) throw new InvalidOperationException("Unknown terrain paint weight");
-        int write = Enumerable.Range(channels[2] + 1, code.Count - channels[2] - 1).Single(i => code[i].opcode == OpCodes.Stelem &&
-            Equals(code[i].operand, typeof(Color)) && code[i - 4].LoadsField(AccessTools.DeclaredField(typeof(TerrainComp), "m_paintMask")));
+        int write = Enumerable.Range(channels[2] + 1, code.Count - channels[2] - 5).Single(i =>
+            code[i].LoadsField(mask) && Local(code[i + 1]) && Local(code[i + 2]) &&
+            code[i + 3].LoadsField((FieldInfo)code[read].operand) && StoresMaskColor(code[i + 4]));
         var oldColor = generator.DeclareLocal(typeof(Color));
-        var newColor = generator.DeclareLocal(typeof(Color));
         var observe = AccessTools.DeclaredMethod(typeof(CuisineCellPaint), nameof(Observe));
         for (int i = 0; i < code.Count; i++)
         {
-            if (i == write)
-            {
-                if (code[i].labels.Count != 0 || code[i].blocks.Count != 0) throw new InvalidOperationException("Branch into paint cell store");
-                yield return new CodeInstruction(OpCodes.Dup);
-                yield return new CodeInstruction(OpCodes.Stloc, newColor);
-            }
             yield return code[i];
             if (i == read)
             {
                 yield return new CodeInstruction(OpCodes.Dup);
                 yield return new CodeInstruction(OpCodes.Stloc, oldColor);
             }
-            if (i != write) continue;
-            yield return Copy(code[read - 5]); yield return Copy(code[read - 4]);
-            yield return Copy(code[read - 3]); yield return Copy(code[read - 2]);
+            if (i != write + 4) continue;
+            // Use the actual mask after the store, including writes forwarded by another transpiler.
+            yield return Copy(code[write + 1]);
             yield return Copy(code[channels[0] - 5]);
             yield return new CodeInstruction(OpCodes.Ldloc, oldColor);
-            yield return new CodeInstruction(OpCodes.Ldloc, newColor);
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
+            yield return Copy(code[write]);
+            yield return Copy(code[write + 1]);
+            yield return new CodeInstruction(OpCodes.Ldelem, typeof(Color));
             yield return new CodeInstruction(OpCodes.Call, observe);
         }
+    }
+
+    private static bool StoresMaskColor(CodeInstruction instruction)
+    {
+        static bool Store(CodeInstruction i) => i.opcode == OpCodes.Stelem && Equals(i.operand, typeof(Color));
+        if (Store(instruction)) return true;
+        if (instruction.opcode != OpCodes.Call || instruction.operand is not MethodInfo proxy || !proxy.IsStatic ||
+            proxy.DeclaringType?.FullName != "BlastedSwimmingTarredBugFix.SnowRebuildOptimization" || proxy.Name != "WritePaint" ||
+            proxy.ReturnType != typeof(void) || !proxy.GetParameters().Select(p => p.ParameterType)
+                .SequenceEqual(new[] { typeof(Color[]), typeof(int), typeof(Color) })) return false;
+
+        // An unchanged green sample can still replace Cuisine soil. Accept a wrapper only
+        // if its normal exits go through the same array[index] = color write.
+        var original = PatchProcessor.GetOriginalInstructions(proxy);
+        if (original.Any(i => i.opcode == OpCodes.Starg || i.opcode == OpCodes.Starg_S ||
+            i.opcode == OpCodes.Ldarga || i.opcode == OpCodes.Ldarga_S)) return false;
+        var body = original.Where(i => i.opcode != OpCodes.Nop || i.labels.Count != 0).ToList();
+        int end = body.Count;
+        return end >= 5 && body[end - 5].IsLdarg(0) && body[end - 4].IsLdarg(1) && body[end - 3].IsLdarg(2) &&
+               Store(body[end - 2]) && body[end - 1].opcode == OpCodes.Ret && body.Count(i => i.opcode == OpCodes.Ret) == 1 &&
+               body.Skip(end - 4).All(i => i.labels.Count == 0);
     }
 }
