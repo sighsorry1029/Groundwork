@@ -1036,6 +1036,99 @@ public static class NativePlantingProbe
                     "A malformed live edit replaced the advertised soil prices for new peers");
                 Write("{}");
                 Check(Bill("Wood", 6), "Removing override did not restore live Cuisine cost");
+
+                string ReadHud()
+                {
+                    AccessTools.DeclaredMethod(typeof(Hud), "SetupPieceInfo").Invoke(Hud.instance, new object[] { target });
+                    return Hud.instance.m_pieceDescription.text;
+                }
+                string fixedHud = ReadHud();
+                var brush = target.GetComponent<TerrainOp>().m_settings;
+                string previewHint = string.Format(Localization.instance.Localize("$groundwork_terrain_preview_toggle_hint"), "G");
+                Check(fixedHud.EndsWith(previewHint), "Fixed soil should end with just the localized preview hint: " + fixedHud);
+                float nativeRadius = brush.m_paintRadius;
+                float wide = nativeRadius * 2f;
+                Check(nativeRadius >= 1f && wide <= 8f, "Expected a native radius suitable for a 2x stroke");
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost:\n      or:\n        Resin: 2\n        Coal: 3\n" +
+                    "    range:\n      enabled: true\n      min: 1\n      max: 8\n      materialCostFactor: 1\n      default: " +
+                    wide.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
+                var mode = plugin.Config[new BepInEx.Configuration.ConfigDefinition("2 - Terrain Tools", "Terrain Tool Default Preview Mode")];
+                var oldMode = mode.BoxedValue;
+                try
+                {
+                    mode.SetSerializedValue("Grid");
+                    string hudText = ReadHud();
+                    Check(hudText.Contains(previewHint + "\n") && hudText.EndsWith($"({wide:0.#}m)"), "Missing adjustable soil key hints: " + hudText);
+                    var at = Player.transform.position + Vector3.right * 2f;
+                    var map = Heightmap.FindHeightmap(at);
+                    if (!map) map = Spawn(ZoneSystem.instance.m_zonePrefab, ZoneSystem.GetZonePos(ZoneSystem.GetZone(at))).GetComponentInChildren<Heightmap>();
+                    map.Poke(0, true);
+                    var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+                    if (!compiler) { compiler = map.GetAndCreateTerrainCompiler(); spawned.Add(compiler.gameObject); }
+
+                    var tool = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>();
+                    input = tool;
+                    Add(Bag, 1);
+                    input = ObjectDB.instance.GetItemPrefab("Coal").GetComponent<ItemDrop>();
+                    Add(Bag, 12);
+                    Check(Player.EquipItem(Bag.GetAllItems().Single(i => i.m_dropPrefab == tool.gameObject)) &&
+                        Player.SetSelectedPiece(target), "Could not select Fertilized Soil");
+                    AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
+                    fixturePatches.Patch(AccessTools.DeclaredMethod(typeof(Player), "UpdatePlacementGhost"),
+                        prefix: new HarmonyMethod(typeof(Fixture), nameof(TerrainGhost)));
+                    Hud.CloseBuildUi();
+                    yield return new WaitForSecondsRealtime(0.35f);
+                    ReadHud();
+                    Check(Bill("Coal", 12), "Doubled soil radius did not offer the fully payable quadruple alternative");
+                    creating = true;
+                    try
+                    {
+                        AccessTools.DeclaredMethod(typeof(Player), "UpdatePlacementGhost").Invoke(Player, new object[] { false });
+                        var ghost = (GameObject)AccessTools.Field(typeof(Player), "m_placementGhost").GetValue(Player);
+                        Check(Mathf.Approximately(ghost.GetComponent<TerrainOp>().m_settings.m_paintRadius, wide), "Ghost radius did not expand");
+                        AccessTools.Field(typeof(Player), "m_lastToolUseTime").SetValue(Player, -9999f);
+                        AccessTools.Field(typeof(Player), "m_placePressedTime").SetValue(Player, Time.time);
+                        AccessTools.DeclaredMethod(typeof(Player), "UpdatePlacement").Invoke(Player, new object[] { true, 0.016f });
+                    }
+                    finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                    Check(Bag.CountItems(input.m_itemData.m_shared.m_name) == 0, "Placement did not debit exactly twelve coal");
+                    yield return null;
+                    var markerType = vc.GetType().Assembly.GetType("ValheimCuisine.SoilMarker", true);
+                    var markers = ((IEnumerable)AccessTools.DeclaredField(markerType, "Active").GetValue(null)).Cast<Component>()
+                        .Where(m => Vector3.Distance(m.transform.position, at) < 5f).ToArray();
+                    foreach (var marker in markers) spawned.Add(marker.gameObject);
+                    Check(markers.Length == 1, "One stroke did not produce exactly one soil marker");
+                    var state = markers[0].GetComponent<ZNetView>().GetZDO();
+                    float painted = (float)AccessTools.Field(typeof(TerrainComp), "m_lastOpRadius").GetValue(compiler);
+                    var paintAt = (Vector3)AccessTools.Field(typeof(TerrainComp), "m_lastOpPoint").GetValue(compiler);
+                    var offset = brush.m_halfOffset ? new Vector3(0.5f, 0, 0.5f) : Vector3.zero;
+                    map.WorldToVertexMask(paintAt - offset, out int x, out int z);
+                    var center = map.VertexMaskToWorld(x, z) + new Vector3(0.5f, 0, 0.5f) * map.m_scale;
+                    var markerAt = state.GetPosition();
+                    TerrainOp.Settings RoundTrip(float radius)
+                    {
+                        var sender = (TerrainOp.Settings)AccessTools.DeclaredMethod(typeof(object), "MemberwiseClone").Invoke(brush, null);
+                        sender.m_paintRadius = radius;
+                        var package = new ZPackage();
+                        sender.Serialize(package, target.gameObject);
+                        package.SetPos(0);
+                        return TerrainOp.Settings.Deserialize(package);
+                    }
+                    var decoded = RoundTrip(wide);
+                    Check(decoded != null && Mathf.Approximately(decoded.m_paintRadius, wide) &&
+                        RoundTrip(9f) == null && Mathf.Approximately(brush.m_paintRadius, nativeRadius),
+                        "Cuisine brush wire range validation or shared prefab isolation failed");
+                    Check(Mathf.Approximately(painted, wide) && Mathf.Approximately(markerAt.x, center.x) &&
+                        Mathf.Approximately(markerAt.z, center.z), "Terrain compiler radius or painted texel center diverged from marker");
+                    Write("{}");
+                    AccessTools.DeclaredMethod(markerType, "Load").Invoke(markers[0], null);
+                    Check(Mathf.Approximately(state.GetFloat("VC_SoilRadius", -1f), wide) &&
+                        Mathf.Approximately((float)AccessTools.DeclaredPropertyGetter(markerType, "Radius").Invoke(markers[0], null), wide) &&
+                        state.GetInt("VC_SoilIdx", 0) == 1 && state.GetLong("VC_SoilTime", 0L) > 0L &&
+                        Mathf.Approximately(target.GetComponent<TerrainOp>().m_settings.m_paintRadius, nativeRadius),
+                        "Reloading the YAML lost the persisted marker settings or polluted the shared TerrainOp prefab");
+                }
+                finally { mode.BoxedValue = oldMode; }
             }
             finally { costSetting.Value = originalCost; enabled.Value = originalEnabled; Write(original); }
             yield break;

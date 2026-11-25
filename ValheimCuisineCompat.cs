@@ -13,8 +13,11 @@ internal static partial class ValheimCuisineCompat
     internal static bool Installed { get; private set; }
     private static Func<Vector3, string, bool>? canPlant, ignoreBiome;
     private static Func<float>? soilRadius;
+    private const float MaxBrushRadius = 8f;
+    private static FieldInfo? soilPrefabName;
     internal static bool PlantingAvailable => !Installed || canPlant != null;
-    internal static float MarkerSearchRadius => soilRadius == null ? 0f : Mathf.Max(3f, soilRadius());
+    // Existing markers retain their saved radius even if a server later reduces its brush limits.
+    internal static float MarkerSearchRadius => soilRadius == null ? 0f : Mathf.Max(MaxBrushRadius, soilRadius());
     internal static bool CanProtectSoil => !Installed || soilRadius != null;
     internal static readonly int MarkerHash = "VC_SoilMarker".GetStableHashCode();
     internal static readonly int RadiusKey = "VC_SoilRadius".GetStableHashCode();
@@ -50,6 +53,37 @@ internal static partial class ValheimCuisineCompat
             soilRadius = (Func<float>)AccessTools.DeclaredPropertyGetter(soils, "SoilRadius").CreateDelegate(typeof(Func<float>));
         }
         catch (Exception e) { GroundworkPlugin.ModLogger.LogWarning($"Soil depletion suspended while Cuisine soil cannot be identified: {e.GetBaseException().Message}"); }
+        if (soilRadius != null) BindMarkerPlacement(harmony, soils!);
+    }
+
+    private static void BindMarkerPlacement(Harmony harmony, Type soils)
+    {
+        try
+        {
+            var assembly = soils.Assembly;
+            var definition = assembly.GetType("ValheimCuisine.SoilDefinition", true);
+            var marker = assembly.GetType("ValheimCuisine.SoilMarker", true);
+            var name = AccessTools.DeclaredField(definition, "PrefabName");
+            var create = AccessTools.DeclaredMethod(marker, "Create", [definition, typeof(Vector3), typeof(float)]);
+            var remove = AccessTools.DeclaredMethod(marker, "RemoveCovered", [typeof(Vector3), typeof(float)]);
+            var radius = AccessTools.DeclaredField(soils, "KeySoilRadius");
+            var radiusGetter = AccessTools.DeclaredPropertyGetter(soils, "SoilRadius");
+            var placement = Harmony.GetPatchInfo(AccessTools.DeclaredMethod(typeof(Player), "PlacePiece"));
+            if (name?.FieldType != typeof(string) || name.IsStatic || create?.IsStatic != true ||
+                create.ReturnType != typeof(void) || remove == null || !Calls(create, assembly, remove) ||
+                !PatchProcessor.GetOriginalInstructions(create).Any(i => i.LoadsField(radius)) ||
+                placement?.Postfixes.Any(p => Calls(p.PatchMethod, assembly, create) && Calls(p.PatchMethod, assembly, radiusGetter)) != true)
+                throw new MissingMethodException("Cuisine soil marker placement and radius storage");
+            harmony.Patch(create, prefix: new HarmonyMethod(typeof(ValheimCuisineCompat), nameof(MatchTerrainStroke)));
+            soilPrefabName = name;
+        }
+        catch (Exception e) { GroundworkPlugin.ModLogger.LogWarning($"Cuisine soil brush integration unavailable: {e.GetBaseException().Message}"); }
+    }
+
+    private static void MatchTerrainStroke(object __0, ref Vector3 __1, ref float __2)
+    {
+        if (soilPrefabName?.GetValue(__0) is string prefab)
+            TerrainToolRangeSystem.TakeCuisineFootprint(prefab, ref __1, ref __2);
     }
 
     private static bool Calls(MethodInfo patch, Assembly assembly, MethodInfo target) =>
@@ -65,5 +99,6 @@ internal static partial class ValheimCuisineCompat
         Installed = false;
         canPlant = ignoreBiome = null;
         soilRadius = null;
+        soilPrefabName = null;
     }
 }

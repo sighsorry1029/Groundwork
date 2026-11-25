@@ -38,6 +38,8 @@ internal static class TerrainToolRangeSystem
     private static readonly Color FallbackPreviewRingColor = new(1f, 0.95f, 0.78f, 0.86f);
     private static readonly ConditionalWeakTable<ObjectDB, ObjectDbState> ObjectDbStates = new();
     private static readonly Dictionary<Piece, TerrainToolRule> RulesByPiece = new();
+    private static readonly Dictionary<Piece, TerrainToolRule> CuisineRules = new();
+    private static readonly Dictionary<TerrainOp.Settings, TerrainToolRule> CuisineBrushes = new();
     private static readonly Dictionary<string, List<NormalizedTerrainToolConfig>> RuleConfigsByTool = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, float> CurrentRanges = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<Player, PendingPlacementCost> PendingPlacementCosts = new();
@@ -210,6 +212,7 @@ internal static class TerrainToolRangeSystem
 
         SetActiveRangeRule(rule);
         TryTogglePreviewMode();
+        if (rule.MinRange == rule.MaxRange) return;
 
         float scroll = ZInput.GetMouseScrollWheel();
         if (Mathf.Abs(scroll) < 0.01f || !IsRangeModifierHeld())
@@ -270,27 +273,31 @@ internal static class TerrainToolRangeSystem
 
     internal static void AppendPieceDescription(Piece? piece)
     {
-        if (piece == null || !RulesByPiece.TryGetValue(piece, out TerrainToolRule rule))
+        if (piece == null || !TryRule(piece, out TerrainToolRule rule))
         {
             return;
         }
 
-        if (rule.Alternatives == null) ApplyCurrentCostToPiece(rule);
+        if (rule.Alternatives == null && !CuisineRules.ContainsKey(piece)) ApplyCurrentCostToPiece(rule);
         if (!rule.RangeEnabled)
         {
             return;
         }
 
         float range = GetCurrentRange(rule);
-        string shortcut = FormatRangeModifierShortcut();
-        string rangeHint = shortcut.Length == 0
-            ? GroundworkLocalization.Text("groundwork_terrain_range_hotkey_unbound", "Terrain range adjustment hotkey is unbound")
-            : GroundworkLocalization.Format(
-                "groundwork_terrain_range_adjust_hint",
-                "{0} + {1} : adjust terrain range",
-                shortcut,
-                GroundworkInputIcons.MouseWheel);
-        string rangeInfo = $"{FormatPreviewToggleHint()}\n{rangeHint} ({FormatRange(range)}m)";
+        string rangeInfo = FormatPreviewToggleHint();
+        if (rule.MinRange != rule.MaxRange)
+        {
+            string shortcut = FormatRangeModifierShortcut();
+            string rangeHint = shortcut.Length == 0
+                ? GroundworkLocalization.Text("groundwork_terrain_range_hotkey_unbound", "Terrain range adjustment hotkey is unbound")
+                : GroundworkLocalization.Format(
+                    "groundwork_terrain_range_adjust_hint",
+                    "{0} + {1} : adjust terrain range",
+                    shortcut,
+                    GroundworkInputIcons.MouseWheel);
+            rangeInfo += $"\n{rangeHint} ({FormatRange(range)}m)";
+        }
         piece.m_description = string.IsNullOrWhiteSpace(piece.m_description)
             ? rangeInfo
             : $"{piece.m_description}\n{rangeInfo}";
@@ -301,7 +308,7 @@ internal static class TerrainToolRangeSystem
         if (Player.m_localPlayer == null ||
             !IsRangeModifierHeld() ||
             !TryGetSelectedRule(Player.m_localPlayer, out TerrainToolRule rule) ||
-            !rule.RangeEnabled)
+            !rule.RangeEnabled || rule.MinRange == rule.MaxRange)
         {
             return SuppressCameraZoomThisFrame;
         }
@@ -317,7 +324,7 @@ internal static class TerrainToolRangeSystem
         }
 
         ActivePlacements.Remove(player);
-        if (piece == null || !RulesByPiece.TryGetValue(piece, out TerrainToolRule rule))
+        if (piece == null || !TryRule(piece, out TerrainToolRule rule))
         {
             return;
         }
@@ -359,10 +366,27 @@ internal static class TerrainToolRangeSystem
         }
 
         TerrainToolRule rule = placement.Rule;
+        bool cuisineStroke = CuisineRules.ContainsKey(rule.Piece);
+        if (cuisineStroke && Utils.GetPrefabName(terrainOp.gameObject) != rule.PiecePrefabName) return null;
         TerrainOpSettingsState state = TerrainOpSettingsState.Capture(terrainOp.m_settings);
         ApplyTerrainOpOverrides(terrainOp.m_settings, rule);
         ApplyRangeToSettings(terrainOp.m_settings, GetCurrentRange(rule));
         ApplyCapturedGridPreviewPosition(placement.GridPlacementState, terrainOp);
+        if (cuisineStroke && !TerrainOp.m_forceDisableTerrainOps && terrainOp.m_settings.m_paintCleared)
+        {
+            var center = terrainOp.transform.position;
+            var map = Heightmap.FindHeightmap(center);
+            if (map)
+            {
+                var sample = terrainOp.m_settings.m_halfOffset ? center - new Vector3(0.5f, 0f, 0.5f) : center;
+                map.WorldToVertexMask(sample, out int x, out int z);
+                var corner = map.VertexMaskToWorld(x, z);
+                center = new Vector3(corner.x + 0.5f * map.m_scale, center.y, corner.z + 0.5f * map.m_scale);
+            }
+            placement.SoilCenter = center;
+            placement.SoilRadius = terrainOp.m_settings.m_paintRadius;
+            ActivePlacements[Player.m_localPlayer] = placement;
+        }
         return state;
     }
 
@@ -403,7 +427,7 @@ internal static class TerrainToolRangeSystem
             piece == null ||
             player.NoCostCheat() ||
             ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) ||
-            !RulesByPiece.TryGetValue(piece, out TerrainToolRule rule))
+            !TryRule(piece, out TerrainToolRule rule))
         {
             return;
         }
@@ -558,8 +582,50 @@ internal static class TerrainToolRangeSystem
         else rule.Piece.m_resources = rows;
     }
 
+    private static bool TryRule(Piece piece, out TerrainToolRule rule) =>
+        RulesByPiece.TryGetValue(piece, out rule) || CuisineRules.TryGetValue(piece, out rule);
+
     internal static TerrainAlternativeCost? AlternativesFor(Piece? piece) =>
-        !piece ? null : RulesByPiece.TryGetValue(piece!, out var rule) ? rule.Alternatives : ValheimCuisineCompat.GetAlternatives(piece!);
+        piece && TryRule(piece!, out var rule) ? rule.Alternatives : null;
+
+    internal static void SetCuisineRule(NormalizedTerrainToolConfig config, Piece piece, float nativeRadius, Piece.Requirement[] rows)
+    {
+        var rule = TerrainToolRule.Create(config, piece, nativeRadius, rows);
+        CuisineRules[piece] = rule;
+        if (piece.GetComponent<TerrainOp>()?.m_settings is { } settings) CuisineBrushes[settings] = rule;
+        if (CurrentRanges.TryGetValue(rule.Id, out float range)) CurrentRanges[rule.Id] = Mathf.Clamp(range, rule.MinRange, rule.MaxRange);
+        ApplyCurrentCostToPiece(rule);
+    }
+
+    internal static void ClearCuisineRules(bool leavingWorld)
+    {
+        if (ActiveRangeRule != null && CuisineRules.ContainsKey(ActiveRangeRule.Piece))
+        {
+            ActiveRangeRule = null;
+            ClearRangePreview();
+        }
+        if (leavingWorld) foreach (var rule in CuisineRules.Values) CurrentRanges.Remove(rule.Id);
+        CuisineRules.Clear();
+        CuisineBrushes.Clear();
+    }
+
+    internal static bool AcceptsPaintRadius(TerrainOp.Settings settings, float radius) =>
+        !CuisineBrushes.TryGetValue(settings, out var rule) ||
+        (rule.RangeEnabled ? radius >= rule.MinRange - 0.001f && radius <= rule.MaxRange + 0.001f :
+            Mathf.Approximately(settings.m_paintRadius, radius));
+
+    internal static void TakeCuisineFootprint(string prefab, ref Vector3 position, ref float radius)
+    {
+        var player = Player.m_localPlayer;
+        if (player && ActivePlacements.TryGetValue(player, out var placement) &&
+            placement.Rule.PiecePrefabName == prefab && placement.SoilRadius > 0f)
+        {
+            position = placement.SoilCenter;
+            radius = placement.SoilRadius;
+            placement.SoilRadius = 0f;
+            ActivePlacements[player] = placement;
+        }
+    }
 
     private static Piece.Requirement[] BuildScaledRequirements(Piece.Requirement[] baseRequirements, float multiplier)
     {
@@ -576,6 +642,7 @@ internal static class TerrainToolRangeSystem
             {
                 m_resItem = requirement.m_resItem,
                 m_amount = Mathf.CeilToInt(requirement.m_amount * Mathf.Max(1f, multiplier)),
+                m_upgraderResource = requirement.m_upgraderResource,
                 m_amountPerLevel = requirement.m_amountPerLevel,
                 m_extraAmountOnlyOneIngredient = requirement.m_extraAmountOnlyOneIngredient,
                 m_recover = requirement.m_recover
@@ -692,7 +759,7 @@ internal static class TerrainToolRangeSystem
     {
         rule = null!;
         Piece? piece = player.GetBuildTool() != null ? player.GetBuildTool().GetSelectedPiece() : null;
-        return piece != null && RulesByPiece.TryGetValue(piece, out rule);
+        return piece != null && TryRule(piece, out rule);
     }
 
     private static string ResolveCurrentToolPrefabName(Player player)
@@ -2714,7 +2781,7 @@ internal static class TerrainToolRangeSystem
         }
     }
 
-    private readonly struct ActivePlacementContext(
+    private struct ActivePlacementContext(
         TerrainToolRule rule,
         ItemDrop.ItemData? expectedTool,
         ActiveGridPlacementState? gridPlacementState)
@@ -2722,6 +2789,8 @@ internal static class TerrainToolRangeSystem
         internal readonly TerrainToolRule Rule = rule;
         internal readonly ItemDrop.ItemData? ExpectedTool = expectedTool;
         internal readonly ActiveGridPlacementState? GridPlacementState = gridPlacementState;
+        internal Vector3 SoilCenter;
+        internal float SoilRadius;
     }
 
     private sealed class GridPreviewState

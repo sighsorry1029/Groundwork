@@ -50,7 +50,7 @@ internal static class TerrainOperationSync
         float paint = package.ReadSingle();
         bool smoothing = package.ReadBool();
         if (!ValidRadius(level) || !ValidRadius(raise) || !ValidRadius(smooth) || !ValidRadius(paint) ||
-            float.IsNaN(delta) || float.IsInfinity(delta))
+            float.IsNaN(delta) || float.IsInfinity(delta) || !TerrainToolRangeSystem.AcceptsPaintRadius(prefabSettings, paint))
         {
             return null;
         }

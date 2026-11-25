@@ -103,7 +103,9 @@ Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover
 
 `Adaptive Piece Descriptions` in General fits build descriptions between 10 and 14 points. If the text still overflows at 10 points, the panel grows upward one line at a time. It can gain up to its original height, within the space below the open build menu. Text beyond that limit ends with an ellipsis. Turn this local option off to use the game's layout.
 
-With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Its commented examples show how to set a fixed price or a choice of materials for each of Cuisine's six soils. Uncomment an entry to override that soil. Removing it restores the current Cuisine price, including changes made during play. Keep Cuisine soil costs in this file. Cuisine controls their radius, effects, availability, mushroom recipes and harvest returns.
+With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Each of Cuisine's six soils supports a flat `cost` or a choice under `cost.or`. Removing the override restores Cuisine's live price. Cuisine controls soil availability, effects, mushroom recipes and harvest returns.
+
+G toggles the soil preview at Cuisine's original radius. Add `range: {enabled: true, min: 1, max: 8}` under an individual soil to enable Alt + wheel. The painted ground and Cuisine's effect marker use the same brush center and radius. Larger brushes scale costs by area using the same factors as other Groundwork tools. Existing markers keep the radius they were placed with. Use `range: {enabled: false}` to keep Cuisine's native placement and preview for that soil.
 
 Groundwork checks Cuisine's soil restrictions at each grid or batch planting position. Cuisine can allow a crop outside its usual biome unless the server sets an explicit biome in `plants.yml`. Soil depletion preserves cultivated cells covered by Cuisine soil.
 

@@ -17,7 +17,6 @@ internal static partial class ValheimCuisineCompat
         "VC_Soil_Fertilized", "VC_Soil_PeatEnriched", "VC_Soil_GoldenLoam", "VC_Soil_Primordial",
         "VC_Soil_SporeInfused", "VC_Soil_EitrFertilized"
     };
-    private static readonly Dictionary<Piece, TerrainAlternativeCost> Alternatives = new();
     private static CustomSyncedValue<string>? synced;
     private static Action<bool>? nativeRefresh;
     private static IReadOnlyList<NormalizedTerrainToolConfig> costs = [];
@@ -46,8 +45,6 @@ internal static partial class ValheimCuisineCompat
     }
 
     internal static bool OwnsSoil(string prefabName) => Installed && Soils.Contains(prefabName);
-    internal static TerrainAlternativeCost? GetAlternatives(Piece piece) =>
-        Alternatives.TryGetValue(piece, out var cost) ? cost : null;
 
     internal static void WorldReady()
     {
@@ -84,43 +81,68 @@ internal static partial class ValheimCuisineCompat
         // received value. Before that, Value may belong to a previous local world.
         if (!ZNet.instance.IsServer() && (GroundworkPlugin.ConfigSync.IsSourceOfTruth || synced.LocalBaseValue == null)) return;
         if (!GroundworkConfigLoader.TryParseTerrainToolsYaml(synced.Value, out var rules, FileName)) return;
-        bool hadCosts = costs.Count != 0;
         costs = rules!.Where(r => string.Equals(r.ToolPrefabName, "Cultivator", StringComparison.OrdinalIgnoreCase) &&
-                                  Soils.Contains(r.PiecePrefabName) && r.HasCostOverride).ToArray();
+                                  Soils.Contains(r.PiecePrefabName)).ToArray();
         // Cuisine recreates the current native bills first, including costs changed live.
-        if (hadCosts || costs.Count != 0) nativeRefresh(false);
+        nativeRefresh(false);
     }
 
     private static void ApplyAfterCuisine()
     {
-        Alternatives.Clear();
-        if (!inWorld || costs.Count == 0 || !ObjectDB.instance) return;
+        TerrainToolRangeSystem.ClearCuisineRules(false);
+        if (!inWorld || !ObjectDB.instance) return;
         var tool = ObjectDB.instance.GetItemPrefab("Cultivator");
         var table = tool ? tool.GetComponent<ItemDrop>()?.m_itemData.m_shared.m_buildPieces : null;
         if (!table) return;
-        foreach (var config in costs)
+        foreach (var name in Soils)
         {
-            var piece = TerrainToolRangeSystem.FindPiece(table!, config.PiecePrefabName);
+            var piece = TerrainToolRangeSystem.FindPiece(table!, name);
             if (!piece || !piece!.m_enabled) continue;
-            var rows = TerrainToolRangeSystem.BuildRequirements(ObjectDB.instance, config);
-            // A typo or a missing optional item must not make a soil free or cheaper.
-            if (rows.Length == 0 || rows.Length != config.Cost.Length) continue;
-            if (config.UseAlternativeCost)
+            var entry = costs.LastOrDefault(r => name.Equals(r.PiecePrefabName, StringComparison.OrdinalIgnoreCase));
+            var rows = piece.m_resources;
+            bool hasCost = false;
+            if (entry?.HasCostOverride == true)
             {
-                var cost = new TerrainAlternativeCost(piece);
-                cost.SetPrices(rows);
-                Alternatives[piece] = cost;
+                var resolved = TerrainToolRangeSystem.BuildRequirements(ObjectDB.instance, entry);
+                if (resolved.Length != 0 && resolved.Length == entry.Cost.Length)
+                {
+                    rows = resolved;
+                    hasCost = true;
+                }
             }
-            else piece.m_resources = rows;
+            var paint = piece.GetComponent<TerrainOp>()?.m_settings;
+            float native = soilRadius?.Invoke() ?? 0f;
+            bool preview = soilPrefabName != null && paint?.m_paintCleared == true &&
+                paint.m_paintType == TerrainModifier.PaintType.Cultivate && Mathf.Approximately(native, paint.m_paintRadius) &&
+                native >= 1f && native <= MaxBrushRadius && (entry?.HasRangeEnabled != true || entry.RangeEnabled);
+            if (!preview && !hasCost) continue;
+            bool adjustable = preview && entry?.RangeEnabled == true;
+            float min = adjustable ? Bound(entry!.MinRange, 1f) : native;
+            float max = adjustable ? Mathf.Max(min, entry!.HasMaxRange ? Bound(entry.MaxRange, native) : MaxBrushRadius) : native;
+            var config = new NormalizedTerrainToolConfig
+            {
+                ToolPrefabName = "Cultivator", PiecePrefabName = name, RangeEnabled = preview,
+                MinRange = min, MaxRange = max, DefaultRange = adjustable ? Bound(entry!.DefaultRange, native) : native,
+                UseAlternativeCost = hasCost && entry!.UseAlternativeCost,
+                MaterialCostFactor = Factor(entry?.MaterialCostFactor), StaminaCostFactor = Factor(entry?.StaminaCostFactor),
+                DurabilityFactor = Factor(entry?.DurabilityFactor)
+            };
+            TerrainToolRangeSystem.SetCuisineRule(config, piece, native, rows);
         }
     }
 
+    private static float Bound(float value, float fallback) =>
+        value > 0f && !float.IsInfinity(value) ? Mathf.Clamp(value, 1f, MaxBrushRadius) : fallback;
+
+    private static float Factor(float? value) =>
+        value is float factor && !float.IsNaN(factor) && !float.IsInfinity(factor) ? factor : 1f;
+
     internal static void EndWorld()
     {
+        bool restore = inWorld || costs.Count != 0;
         inWorld = false;
-        bool restore = costs.Count != 0;
         costs = [];
-        Alternatives.Clear();
+        TerrainToolRangeSystem.ClearCuisineRules(true);
         if (restore && ObjectDB.instance) nativeRefresh?.Invoke(false);
     }
 
