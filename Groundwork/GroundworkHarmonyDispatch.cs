@@ -7,20 +7,22 @@ namespace Groundwork;
 [HarmonyPatch(typeof(ObjectDB), "Awake")]
 internal static class ObjectDbAwakeGroundworkPatch
 {
-    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
+    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Postfix(ObjectDB __instance)
     {
         GroundworkPlugin.ApplyToObjectDb(__instance);
+        ValheimCuisineCompat.WorldReady();
     }
 }
 
 [HarmonyPatch(typeof(ObjectDB), nameof(ObjectDB.CopyOtherDB))]
 internal static class ObjectDbCopyOtherDbGroundworkPatch
 {
-    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid)]
+    [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Postfix(ObjectDB __instance)
     {
         GroundworkPlugin.ApplyToObjectDb(__instance);
+        ValheimCuisineCompat.WorldReady();
     }
 }
 
@@ -125,8 +127,8 @@ internal static class ZNetSceneAwakeGroundworkPatch
     [HarmonyAfter(PathOfValheimanCompatSystem.PluginGuid, ValheimCuisineCompat.Guid)]
     private static void Postfix(ZNetScene __instance)
     {
-        ValheimCuisineCompat.WorldReady();
         GroundworkSeedItems.EnsureItems(ObjectDB.instance, __instance);
+        ValheimCuisineCompat.WorldReady();
         PickedVisualSystem.InvalidateCache();
         GrowthOverrideSystem.OnZNetSceneReady(__instance);
         CultivationSystem.OnZNetSceneReady(__instance);

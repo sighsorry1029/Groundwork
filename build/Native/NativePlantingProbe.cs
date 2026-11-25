@@ -1108,6 +1108,10 @@ public static class NativePlantingProbe
             var def = system.GetMethod("GetByPrefabName", Static).Invoke(null, new object[] { target.name });
             var costSetting = (BepInEx.Configuration.ConfigEntry<string>)AccessTools.Field(def.GetType(), "Cost").GetValue(def);
             var enabled = (BepInEx.Configuration.ConfigEntry<bool>)AccessTools.Field(def.GetType(), "Enabled").GetValue(def);
+            var peat = soils.m_pieces.Single(p => p.name == "VC_Soil_PeatEnriched").GetComponent<Piece>();
+            var peatDef = system.GetMethod("GetByPrefabName", Static).Invoke(null, new object[] { peat.name });
+            var peatCost = (BepInEx.Configuration.ConfigEntry<string>)AccessTools.Field(def.GetType(), "Cost").GetValue(peatDef);
+            string originalPeatCost = peatCost.Value;
             string originalCost = costSetting.Value;
             bool originalEnabled = enabled.Value;
             bool Bill(string name, int amount) => target.m_resources.Length == 1 &&
@@ -1116,6 +1120,41 @@ public static class NativePlantingProbe
             void Write(string text) { System.IO.File.WriteAllText(file, text); compat.GetMethod("ReloadFile", Static).Invoke(null, null); }
             try
             {
+                const string existing = "# operator's existing file\n";
+                Write(existing);
+                costSetting.Value = "Wood:4;Resin:3";
+                peatCost.Value = "";
+                enabled.Value = false;
+                compat.GetMethod("WorldReady", Static).Invoke(null, null);
+                Check(System.IO.File.ReadAllText(file) == existing, "Existing Cuisine YAML was rewritten");
+                System.IO.File.Delete(file);
+                compat.GetMethod("ReloadFile", Static).Invoke(null, null);
+                string snapshot = System.IO.File.ReadAllText(file);
+                Check(soils.m_pieces.Where(p => p.name.StartsWith("VC_Soil_", StringComparison.Ordinal))
+                    .All(p => snapshot.Contains(p.name + ":")), "A generated soil entry is missing");
+                costSetting.Value = "MissingFixtureItem:1";
+                peatCost.Value = "Coal:5";
+                Check(!target.m_enabled && peat.m_enabled && peat.m_resources.Length == 0,
+                    "Snapshot lost a disabled soil setting or a valid free Cuisine recipe");
+                enabled.Value = true;
+                Check(target.m_enabled && target.m_resources.Length == 2 &&
+                    target.m_resources[0].m_resItem.name == "Wood" && target.m_resources[0].m_amount == 4 &&
+                    target.m_resources[1].m_resItem.name == "Resin" && target.m_resources[1].m_amount == 3,
+                    "Snapshot did not retain both original ingredients over an invalid live Cuisine recipe");
+                Check(ReadHud().EndsWith($"({target.GetComponent<TerrainOp>().m_settings.m_paintRadius:0.#}m)"),
+                    "Generated brush did not start adjustable at its native radius");
+                Write("{}");
+                Check(!target.m_enabled && peat.m_resources.Single().m_amount == 5,
+                    "Removing YAML costs did not restore both native recipes");
+                peatCost.Value = "Wood:1,Wood:2";
+                System.IO.File.Delete(file);
+                compat.GetMethod("ReloadFile", Static).Invoke(null, null);
+                Check(!target.m_enabled && peat.m_resources.Length == 2, "Snapshot changed an invalid or duplicate native recipe");
+                costSetting.Value = "Wood:2";
+                peatCost.Value = "Coal:3";
+                Check(target.m_enabled && Bill("Wood", 2) && peat.m_resources.Single().m_amount == 3,
+                    "Unrepresentable snapshot prices stopped following Cuisine live");
+                costSetting.Value = "MissingFixtureItem:1";
                 Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: !or\n      Resin: 3\n      Coal: 2\n");
                 Check(Bill("Resin", 3) && target.m_description == desc && target.m_enabled, "Cuisine override or description mismatch");
                 costSetting.Value = "Wood:6";
@@ -1271,7 +1310,7 @@ public static class NativePlantingProbe
                 }
                 finally { mode.BoxedValue = oldMode; }
             }
-            finally { costSetting.Value = originalCost; enabled.Value = originalEnabled; Write(original); }
+            finally { costSetting.Value = originalCost; peatCost.Value = originalPeatCost; enabled.Value = originalEnabled; Write(original); }
             yield break;
         }
 

@@ -1,23 +1,5 @@
-# ValheimCuisine soil brushes and costs. Edit on the server, or locally in single-player.
-# By default each soil uses its live ValheimCuisine recipe. Uncomment to override.
-# A flat cost requires all listed materials. With cost: !or, pay one complete row.
-# Remove an override to restore Cuisine's current recipe.
-# G toggles the preview at the native radius. Enable range for an adjustable brush (1 to 8 m).
-# Larger brushes scale material, stamina and durability costs by area, as in Groundwork.yml.
-#
-# Cultivator:
-#   VC_Soil_Fertilized:
-#     range:
-#       enabled: true
-#       min: 1
-#       max: 8
-#     cost: !or
-#       VC_BoneMeal: 1
-#       Coal: 1
-#   VC_Soil_PeatEnriched:
-#     cost:
-#       VC_BoneMeal: 1
-#       Guck: 2
-#
-# Also supported: VC_Soil_GoldenLoam, VC_Soil_Primordial,
-# VC_Soil_SporeInfused, VC_Soil_EitrFertilized.
+# Edit on the server, or locally in single-player.
+# Initial costs come from this server's Cuisine settings. Remove a soil's cost to follow Cuisine live.
+# A flat cost requires every item. Use cost: !or to pay with any one listed material, or cost: {} for free.
+# Brushes start at Cuisine's usual radius. Alt + wheel adjusts the range and G toggles the preview.
+# Larger brushes scale material, stamina and durability costs by area. Cuisine controls which soils are enabled.
