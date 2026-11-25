@@ -145,16 +145,23 @@ internal static class GroundworkConfigLoader
                     {
                         if (piece.Key is not YamlScalarNode { Value: { } name } || piece.Value is not YamlMappingNode fields)
                             continue;
-                        if (fields.Children.TryGetValue("cost", out var cost) && cost is YamlMappingNode costs &&
-                            costs.Children.TryGetValue("or", out var choices))
+                        fields.Children.TryGetValue("cost", out var cost);
+                        if (cost != null && cost.Tag == "!or")
                         {
                             // A piece or its cost can be shared by a YAML anchor; leave the source tree intact.
                             var remainingFields = new YamlMappingNode(fields.Children.Where(f => f.Key is not YamlScalarNode { Value: "cost" }));
                             var config = DeserializeYamlNode<TerrainToolPieceConfig>(remainingFields) ?? new TerrainToolPieceConfig();
-                            config.Alternatives = ReadAlternatives(costs, choices);
+                            config.Alternatives = ReadAlternatives(cost);
                             if (config.Alternatives.Length == 0)
-                                GroundworkPlugin.ModLogger.LogWarning($"Invalid cost.or in {source} '{rootKey}:{name}'. Expected one or more item names with positive costs.");
+                                GroundworkPlugin.ModLogger.LogWarning($"Invalid 'cost: !or' in {source} '{rootKey}:{name}'. Expected one or more item names with positive costs.");
                             configs.Add(name, config);
+                        }
+                        else if ((cost is YamlMappingNode flat && flat.Children.ContainsKey("or")) ||
+                                 cost is YamlScalarNode { Value: "or" or "!or" } ||
+                                 cost is { Tag.IsLocal: true, Tag.IsNonSpecific: false })
+                        {
+                            GroundworkPlugin.ModLogger.LogError($"Invalid cost in {source} '{rootKey}:{name}'. List item amounts directly under 'cost:' or 'cost: !or'.");
+                            return false;
                         }
                         else if (DeserializeYamlNode<TerrainToolPieceConfig>(fields) is { } config)
                             configs.Add(name, config);
@@ -176,9 +183,9 @@ internal static class GroundworkConfigLoader
         }
     }
 
-    private static KeyValuePair<string, int>[] ReadAlternatives(YamlMappingNode costs, YamlNode choices)
+    private static KeyValuePair<string, int>[] ReadAlternatives(YamlNode choices)
     {
-        if (costs.Children.Count != 1 || choices is not YamlMappingNode mapping) return [];
+        if (choices is not YamlMappingNode mapping) return [];
         var result = new List<KeyValuePair<string, int>>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in mapping.Children)

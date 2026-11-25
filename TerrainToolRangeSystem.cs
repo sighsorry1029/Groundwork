@@ -489,7 +489,7 @@ internal static class TerrainToolRangeSystem
             if (config.UseAlternativeCost && !piece.GetComponentInChildren<TerrainOp>(true) &&
                 !piece.GetComponentInChildren<TerrainModifier>(true))
             {
-                WarnOnce($"non_terrain_or:{piece.name}", $"Ignoring cost.or on '{piece.name}': alternative costs apply to terrain operations.");
+                WarnOnce($"non_terrain_or:{piece.name}", $"Ignoring 'cost: !or' on '{piece.name}': alternative costs apply to terrain operations.");
                 continue;
             }
 

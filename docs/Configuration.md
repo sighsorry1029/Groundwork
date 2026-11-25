@@ -103,7 +103,7 @@ Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover
 
 `Adaptive Piece Descriptions` in General fits build descriptions between 10 and 14 points. If the text still overflows at 10 points, the panel grows upward one line at a time. It can gain up to its original height, within the space below the open build menu. Text beyond that limit ends with an ellipsis. Turn this local option off to use the game's layout.
 
-With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Each of Cuisine's six soils supports a flat `cost` or a choice under `cost.or`. Removing the override restores Cuisine's live price. Cuisine controls soil availability, effects, mushroom recipes and harvest returns.
+With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Each of Cuisine's six soils supports a flat `cost:` or a choice of materials under `cost: !or`. Removing the override restores Cuisine's live price. Cuisine controls soil availability, effects, mushroom recipes and harvest returns.
 
 G toggles the soil preview at Cuisine's original radius. Add `range: {enabled: true, min: 1, max: 8}` under an individual soil to enable Alt + wheel. The painted ground and Cuisine's effect marker use the same brush center and radius. Larger brushes scale costs by area using the same factors as other Groundwork tools. Existing markers keep the radius they were placed with. Use `range: {enabled: false}` to keep Cuisine's native placement and preview for that soil.
 
@@ -144,22 +144,21 @@ PickaxeBlackMetal:
 
 For a terrain piece, `cost` replaces its material recipe. Use `cost: {}` for a free recipe. Set `range.default` to choose a starting radius within the limits. Cost factors scale the extra materials, stamina, or durability used above the base range. A factor of 0 keeps that cost at its base value.
 
-To pay with **one** of several materials, put the choices under `cost.or`. For example, to change the Cultivator's Cultivate action, replace its existing `cost` block and keep its `range` settings:
+To pay with **one** of several materials, write `cost: !or` and list each item and its required amount directly beneath it. This example sets the price of the Cultivator's Cultivate action.
 
 ```yaml
 Cultivator:
   cultivate_v2:
-    cost:
-      or:
-        Resin: 3
-        BoneFragments: 2
-        Pukeberries: 1
-        RottenMeat: 1
+    cost: !or
+      Resin: 3
+      BoneFragments: 2
+      Pukeberries: 1
+      RottenMeat: 1
 ```
 
 Each choice scales with the selected radius. Groundwork first looks for a material you can pay for entirely from your inventory, scanning slots from top left to bottom right. Stacks of the same material count together. If none qualifies, Groundwork checks the choices in YAML order using your inventory and storage accessible to CraftFrom or AzuCraftyBoxes. The storage mod handles withdrawals. The build menu shows the selected material first with a gold border and separates the choices with “or”. If you cannot afford any choice, none is highlighted.
 
-Use positive whole numbers under `or`. Put all alternatives inside that one block. Listing materials directly under `cost` still requires every listed material.
+Use positive whole numbers for the amounts. An untagged `cost:` requires every listed material.
 
 A pickaxe starts at ×1. `radiusMax` and `depthMax` cap its radius and depth separately. Only stamina and durability scale. A specific pickaxe inherits omitted fields from `Pickaxe` and can set its own `range.enabled`.
 

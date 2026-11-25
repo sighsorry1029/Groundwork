@@ -388,9 +388,16 @@ public static class NativePlantingProbe
 
         internal IEnumerator TerrainAlternativeCosts()
         {
-            var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.GetType();
+            var instance = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
+            var plugin = instance.GetType();
             var apply = plugin.GetMethod("ApplyYamlText", Static);
-            string original = System.IO.File.ReadAllText((string)plugin.GetField("TerrainToolsYamlFilePath", Static).GetValue(null));
+            string path = (string)plugin.GetField("TerrainToolsYamlFilePath", Static).GetValue(null);
+            string original = System.IO.File.ReadAllText(path);
+            void Reload(string yaml)
+            {
+                System.IO.File.WriteAllText(path, yaml);
+                AccessTools.DeclaredMethod(plugin, "ReloadLocalYaml").Invoke(instance, null);
+            }
             var table = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces;
             Piece Find(string name) => table.m_pieces.Single(p => p.name == name).GetComponent<Piece>();
             var ground = Find("cultivate_v2");
@@ -430,7 +437,12 @@ public static class NativePlantingProbe
             }
             try
             {
-                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2: &rule\n    cost:\n      or:\n        Resin: 3\n        BoneFragments: 2\n        Pukeberries: 1\n        RottenMeat: 1\n  replant_v2: *rule\n" });
+                const string choices = "Cultivator:\n  cultivate_v2: &rule\n    cost: !or\n      Resin: 3\n      BoneFragments: 2\n      Pukeberries: 1\n      RottenMeat: 1\n  replant_v2: *rule\n";
+                Reload(choices);
+                Reload("Cultivator:\n  cultivate_v2:\n    cost:\n      or: {Coal: 1}\n");
+                var synced = plugin.GetField("_syncedTerrainToolsYaml", Static).GetValue(null);
+                Check((string)synced.GetType().GetProperty("Value").GetValue(synced) == choices &&
+                    ground.m_resources.Single().m_resItem == resin, "Rejected nested or replaced the live or advertised terrain price");
                 Check(ground.m_resources.Length == 1 && other.m_resources.Length == 1, "Aliased alternative fee became free");
                 var tool = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>();
                 AddAt(Bag, tool, 1, 7, 0);
@@ -489,9 +501,9 @@ public static class NativePlantingProbe
                 Check(!border.gameObject.activeSelf, "HUD highlighted an unaffordable material");
                 Click();
                 Check(Count(Bag, resin) == 1 && Count(Box, bones) == 1, "An unaffordable placement consumed material");
-                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost:\n      or: {Resin: 3, BoneFragments: 2}\n    range: {enabled: true, min: 1, max: 8, default: 8, materialCostFactor: 1}\n" });
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost: !or {Resin: 3, BoneFragments: 2}\n    range: {enabled: true, min: 1, max: 8, default: 8, materialCostFactor: 1}\n" });
                 Check(ground.m_resources.Single().m_amount > 3, "Alternative cost did not scale with the selected terrain radius");
-                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost:\n      or: {}\n" });
+                apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost: !or {}\n" });
                 Check(!Player.HaveRequirements(ground, Player.RequirementMode.CanBuild) && !Player.TryPlacePiece(ground), "Empty alternatives allowed free terrain");
                 apply.Invoke(null, new object[] { "Cultivator:\n  cultivate_v2:\n    cost: {Resin: 3, BoneFragments: 2}\n" });
                 Check(ground.m_resources.Length == 2 && !Player.HaveRequirements(ground, Player.RequirementMode.CanBuild), "Flat cost stopped requiring both materials");
@@ -501,7 +513,7 @@ public static class NativePlantingProbe
             finally
             {
                 foreach (var node in opened) if (node) node.SetActive(false);
-                apply.Invoke(null, new object[] { original });
+                Reload(original);
             }
         }
         internal IEnumerator CultivationSeedRecipes()
@@ -1104,7 +1116,7 @@ public static class NativePlantingProbe
             void Write(string text) { System.IO.File.WriteAllText(file, text); compat.GetMethod("ReloadFile", Static).Invoke(null, null); }
             try
             {
-                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost:\n      or:\n        Resin: 3\n        Coal: 2\n");
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: !or\n      Resin: 3\n      Coal: 2\n");
                 Check(Bill("Resin", 3) && target.m_description == desc && target.m_enabled, "Cuisine override or description mismatch");
                 costSetting.Value = "Wood:6";
                 Check(Bill("Resin", 3), "Cuisine live refresh lost override");
@@ -1118,6 +1130,9 @@ public static class NativePlantingProbe
                 var sync = compat.GetField("synced", Static).GetValue(null);
                 var published = sync.GetType().GetProperty("Value");
                 string accepted = (string)published.GetValue(sync);
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost:\n      or: {Wood: 1}\n");
+                Check(Bill("Coal", 7) && (string)published.GetValue(sync) == accepted,
+                    "Rejected nested or replaced the live or advertised Cuisine price");
                 Write("Cultivator: [unfinished");
                 Check(Bill("Coal", 7) && (string)published.GetValue(sync) == accepted,
                     "A malformed live edit replaced the advertised soil prices for new peers");
@@ -1136,7 +1151,7 @@ public static class NativePlantingProbe
                 float nativeRadius = brush.m_paintRadius;
                 float wide = nativeRadius * 2f;
                 Check(nativeRadius >= 1f && wide <= 8f, "Expected a native radius suitable for a 2x stroke");
-                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost:\n      or:\n        Resin: 2\n        Coal: 3\n" +
+                Write("Cultivator:\n  VC_Soil_Fertilized:\n    cost: !or\n      Resin: 2\n      Coal: 3\n" +
                     "    range:\n      enabled: true\n      min: 1\n      max: 8\n      materialCostFactor: 1\n      default: " +
                     wide.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
                 var mode = plugin.Config[new BepInEx.Configuration.ConfigDefinition("2 - Terrain Tools", "Terrain Tool Default Preview Mode")];

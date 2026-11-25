@@ -1,6 +1,6 @@
 # ValheimCuisine soil brushes and costs. Edit on the server, or locally in single-player.
 # By default each soil uses its live ValheimCuisine recipe. Uncomment to override.
-# A flat cost requires all listed materials. Under cost.or, pay one complete row.
+# A flat cost requires all listed materials. With cost: !or, pay one complete row.
 # Remove an override to restore Cuisine's current recipe.
 # G toggles the preview at the native radius. Enable range for an adjustable brush (1 to 8 m).
 # Larger brushes scale material, stamina and durability costs by area, as in Groundwork.yml.
@@ -11,10 +11,9 @@
 #       enabled: true
 #       min: 1
 #       max: 8
-#     cost:
-#       or:
-#         VC_BoneMeal: 1
-#         Coal: 1
+#     cost: !or
+#       VC_BoneMeal: 1
+#       Coal: 1
 #   VC_Soil_PeatEnriched:
 #     cost:
 #       VC_BoneMeal: 1

@@ -297,6 +297,7 @@ public class GroundworkPlugin : BaseUnityPlugin
 
         GroundworkConfigLoader.EnsureLocalFileExists(YamlConfigDirectoryPath, TerrainToolsYamlFilePath);
         string yamlText = File.ReadAllText(TerrainToolsYamlFilePath);
+        if (!ApplyYamlText(yamlText)) return;
         if (_syncedTerrainToolsYaml != null)
         {
             _suppressSyncedYamlChanged = true;
@@ -309,8 +310,6 @@ public class GroundworkPlugin : BaseUnityPlugin
                 _suppressSyncedYamlChanged = false;
             }
         }
-
-        ApplyYamlText(yamlText);
     }
 
     private void OnSyncedYamlChanged()
@@ -349,11 +348,11 @@ public class GroundworkPlugin : BaseUnityPlugin
         }
     }
 
-    private static void ApplyYamlText(string yamlText)
+    private static bool ApplyYamlText(string yamlText)
     {
         if (!GroundworkConfigLoader.TryParseTerrainToolsYaml(yamlText, out IReadOnlyList<NormalizedTerrainToolConfig>? configs))
         {
-            return;
+            return false;
         }
 
         _terrainTools = configs ?? Array.Empty<NormalizedTerrainToolConfig>();
@@ -363,6 +362,7 @@ public class GroundworkPlugin : BaseUnityPlugin
             // including after restoring costs captured by an older terrain configuration.
             ApplyToObjectDb(ObjectDB.instance);
         }
+        return true;
     }
 
     private void InitializeSyncedYamlValue()
