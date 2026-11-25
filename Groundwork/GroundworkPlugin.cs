@@ -415,7 +415,7 @@ public class GroundworkPlugin : BaseUnityPlugin
         {
             const string group = "1 - General";
             LockConfiguration = plugin.config(group, "Lock Configuration", Toggle.On, "If on, the configuration is locked and can be changed by server admins only.");
-            ScrollPieceDescriptions = plugin.config(group, "Scrollable Piece Descriptions", Toggle.On, "Display build piece descriptions at a fixed font size of 16. Point the free mouse cursor at a long description and scroll to turn the page.", synchronizedSetting: false);
+            ScrollPieceDescriptions = plugin.config(group, "Scrollable Piece Descriptions", Toggle.On, "Display build piece descriptions at a fixed font size of 14. Point the free mouse cursor at a long description and scroll to turn the page.", synchronizedSetting: false);
         }
     }
 

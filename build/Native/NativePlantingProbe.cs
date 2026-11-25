@@ -886,9 +886,9 @@ public static class NativePlantingProbe
                 setting.SetSerializedValue("On");
                 nativeSetup.Invoke(hud, new object[] { target });
                 var bar = (RectTransform)body.transform.Find("Groundwork_DescriptionScroll");
-                Check(!body.enableAutoSizing && body.fontSize == 16f && body.textInfo.pageCount > 1 && bar && bar.gameObject.activeSelf &&
+                Check(!body.enableAutoSizing && body.fontSize == 14f && body.textInfo.pageCount > 1 && bar && bar.gameObject.activeSelf &&
                     bar.sizeDelta.x == 2f && body.text.Contains("<color=orange>") && body.pageToDisplay == 1,
-                    "Native piece description did not retain rich text and paginate at 16");
+                    "Native piece description did not retain rich text and paginate at 14");
                 var view = pager.GetField("current", Static).GetValue(null);
                 CheckDescriptionPointer(pager, view, body);
                 pager.GetMethod("TurnPage", Instance).Invoke(view, new object[] { -1f });
@@ -903,6 +903,18 @@ public static class NativePlantingProbe
                     Check(body.pageToDisplay == 1 && !bar.gameObject.activeSelf, $"Short description retained previous layout: '{body.text}', page {body.pageToDisplay}/{body.textInfo.pageCount}, body {body.rectTransform.rect}");
                 }
                 finally { shortPiece.m_description = shortOriginal; }
+                var loc = Localization.instance;
+                string language = loc.GetSelectedLanguage();
+                try
+                {
+                    loc.SetupLanguage("Korean");
+                    target.m_description = desc;
+                    nativeSetup.Invoke(hud, new object[] { target });
+                    Check(body.text.Contains("미리보기 전환") && body.text.Contains("지형 범위 조절") &&
+                          body.textInfo.lineCount == 3 && body.textInfo.pageCount == 1 && !bar.gameObject.activeSelf,
+                        "Korean Cultivate and its controls should fit on one page");
+                }
+                finally { loc.SetupLanguage(language); }
                 setting.SetSerializedValue("Off");
                 nativeSetup.Invoke(hud, new object[] { target });
                 Check(body.enableAutoSizing == originalAuto && body.overflowMode == originalOverflow, "Disabling pager did not restore native settings");

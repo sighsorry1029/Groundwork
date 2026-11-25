@@ -101,7 +101,7 @@ Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover
 
 ## Terrain tools
 
-`Scrollable Piece Descriptions` in General is a local display option. Descriptions use size 16. When a description spans several pages, a thin gold bar on the right shows the current page. Move the free mouse cursor over the text and turn the wheel to read it.
+`Scrollable Piece Descriptions` in General is a local display option. Descriptions use size 14. When a description spans several pages, a thin gold bar on the right shows the current page. Move the free mouse cursor over the text and turn the wheel to read it.
 
 With ValheimCuisine installed, the host creates `BepInEx/config/Groundwork/groundwork.valheimcuisine.yml` when the world opens. Its commented examples show how to set a fixed price or a choice of materials for each of Cuisine's six soils. Uncomment an entry to override that soil. Removing it restores the current Cuisine price, including changes made during play. Keep Cuisine soil costs in this file. Cuisine controls their radius, effects, availability, mushroom recipes and harvest returns.
 

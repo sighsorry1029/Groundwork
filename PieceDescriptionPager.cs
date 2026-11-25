@@ -41,7 +41,7 @@ internal sealed class PieceDescriptionPager
         originalOverflow = text.overflowMode;
         originalPage = text.pageToDisplay;
         text.enableAutoSizing = false;
-        text.fontSize = 16f;
+        text.fontSize = 14f;
         text.overflowMode = TextOverflowModes.Page;
     }
 
