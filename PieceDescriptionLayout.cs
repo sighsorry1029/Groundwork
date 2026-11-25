@@ -9,14 +9,16 @@ internal sealed class PieceDescriptionLayout
     private const float MinSize = 10f, MaxSize = 14f;
     private static PieceDescriptionLayout? current;
     private readonly TMP_Text body;
+    private readonly RectTransform group;
     private readonly RectTransform panel;
     private readonly RectTransform? menu;
     private readonly bool originalAuto;
     private readonly float originalSize, originalMin, originalMax;
     private readonly TextOverflowModes originalOverflow;
-    private float extension;
+    private float extension, anchorShift;
     private string? measuredText;
     private Vector2 nativeSize;
+    private float measuredGroupHeight;
     private Vector4 margin;
     private TMP_FontAsset? font;
     private TMP_SpriteAsset? sprites;
@@ -25,6 +27,7 @@ internal sealed class PieceDescriptionLayout
     private PieceDescriptionLayout(Hud hud, RectTransform panel)
     {
         body = hud.m_pieceDescription;
+        group = (RectTransform)body.rectTransform.parent;
         this.panel = panel;
         menu = hud.m_buildUi ? hud.m_buildUi.transform.Find("bar") as RectTransform : null;
         originalSize = body.fontSize;
@@ -58,8 +61,14 @@ internal sealed class PieceDescriptionLayout
 
     private void Fit()
     {
-        var size = body.rectTransform.rect.size - new Vector2(0f, extension);
-        if (size.x <= 0f || size.y <= 0f) return;
+        float groupHeight = group.rect.height;
+        var size = body.rectTransform.rect.size - new Vector2(0f, anchorShift * groupHeight);
+        if (size.x <= 0f || size.y <= 0f || groupHeight <= 0f)
+        {
+            SetExtension(0f);
+            measuredText = null;
+            return;
+        }
         var face = body.font.faceInfo;
         float row = Mathf.Max(1f, MinSize * face.lineHeight * face.scale / Mathf.Max(1f, face.pointSize));
         // Limit the extra space to one original panel height and the free space
@@ -74,10 +83,11 @@ internal sealed class PieceDescriptionLayout
         float available = panel.InverseTransformPoint(ceiling.TransformPoint(new Vector3(0f, edge))).y - panel.rect.yMax + extension;
         float limit = Mathf.Min(panel.rect.height - extension, available);
         int rows = Mathf.Max(0, Mathf.FloorToInt((limit + 0.001f) / row));
-        if (measuredText == body.text && (size - nativeSize).sqrMagnitude < 0.0001f &&
+        if (measuredText == body.text && (size - nativeSize).sqrMagnitude < 0.0001f && Mathf.Approximately(groupHeight, measuredGroupHeight) &&
             rows == measuredLimit && font == body.font && sprites == body.spriteAsset && margin == body.margin) return;
         measuredText = body.text;
         nativeSize = size;
+        measuredGroupHeight = groupHeight;
         measuredLimit = rows;
         font = body.font;
         sprites = body.spriteAsset;
@@ -108,11 +118,12 @@ internal sealed class PieceDescriptionLayout
     private void SetExtension(float height)
     {
         if (height == extension) return;
-        var delta = new Vector2(0f, height - extension);
-        // Raising the panel top carries the title, icon and top-anchored text
-        // together. Lowering the text's local bottom keeps its world bottom fixed.
-        panel.offsetMax += delta;
-        body.rectTransform.offsetMin -= delta;
+        panel.offsetMax += new Vector2(0f, height - extension);
+        // Extend the lower anchor in parent units. Infinity Hammer restores
+        // offsetMin on every refresh and uses it to size its own tool descriptions.
+        float shift = height == 0f ? 0f : height / group.rect.height;
+        body.rectTransform.anchorMin += new Vector2(0f, anchorShift - shift);
+        anchorShift = shift;
         extension = height;
     }
 

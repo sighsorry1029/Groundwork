@@ -245,15 +245,16 @@ internal static class HudSetupPieceInfoGroundworkPatch
     private static void Postfix(Hud __instance, Piece? piece)
     {
         TerrainCostHud.Show(__instance, piece);
-        PieceDescriptionLayout.Show(__instance);
     }
 
-    private static void Finalizer(PieceDescriptionState? __state)
+    private static void Finalizer(Hud __instance, PieceDescriptionState? __state, Exception? __exception)
     {
         if (__state?.Piece != null)
         {
             __state.Piece.m_description = __state.Description;
         }
+        // Other HUD postfixes can supply both the final text and its native bounds.
+        if (__exception == null) PieceDescriptionLayout.Show(__instance);
     }
 
     private sealed class PieceDescriptionState(Piece piece, string description)

@@ -893,6 +893,7 @@ public static class NativePlantingProbe
                 setting.SetSerializedValue("Off");
                 Display(bench);
                 var baseHeight = panel.rect.height;
+                var baseOffset = body.rectTransform.offsetMin;
                 var bodyBottom = Bottom(body.rectTransform);
                 var costBottom = Bottom(costs);
                 var titleBottom = Bottom(hud.m_buildSelection.rectTransform);
@@ -910,9 +911,33 @@ public static class NativePlantingProbe
                       Mathf.Abs(panel.rect.height - baseHeight) < 0.01f, "Korean Cultivate should fit in its native panel");
                 if (Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine"))
                 {
-                    Display(pieces.Single(go => go && go.name == "VC_Soil_Fertilized").GetComponent<Piece>());
-                    Check(Fits() && body.text.Contains("%") && body.textInfo.lineCount > 2 &&
-                          Mathf.Abs(Bottom(costs) - costBottom) < 0.05f, "Cuisine soil bonuses should fit above the material row");
+                    bool infinityHammer = Chainloader.PluginInfos.ContainsKey("infinity_hammer");
+                    if (infinityHammer)
+                        Check(Harmony.GetPatchInfo(nativeSetup).Prefixes.Any(p => p.owner == "infinity_hammer"), "Infinity Hammer HUD prefix missing");
+                    var soils = pieces.Where(go => go && go.name.StartsWith("VC_Soil_", StringComparison.Ordinal)).ToArray();
+                    Check(soils.Any(go => go.name == "VC_Soil_Fertilized"), "Cuisine fertilized soil missing from the fixture");
+                    foreach (var prefab in soils)
+                    {
+                        var soil = prefab.GetComponent<Piece>();
+                        float firstHeight = 0f;
+                        for (int pass = 0; pass < 12; pass++)
+                        {
+                            // Exercise the same offset write in the fixture without Infinity Hammer.
+                            if (!infinityHammer) body.rectTransform.offsetMin = baseOffset;
+                            Display(soil);
+                            Canvas.ForceUpdateCanvases();
+                            if (pass == 0) firstHeight = panel.rect.height;
+                        }
+                        string lastEffect = System.Text.RegularExpressions.Regex.Replace(body.text.Split('\n').Last(), "<[^>]+>", "").Trim();
+                        Check(lastEffect.Length > 0 && body.GetParsedText().Contains(lastEffect) && Fits(),
+                            $"{prefab.name} final effect missing: '{lastEffect}', rendered '{body.GetParsedText()}'");
+                        Check(Mathf.Abs(panel.rect.height - firstHeight) < 0.05f && Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f,
+                            "Repeated HUD refreshes displaced the soil panel");
+                        if (!infinityHammer) body.rectTransform.offsetMin = baseOffset;
+                        Lines(1);
+                        Check(Mathf.Abs(panel.rect.height - baseHeight) < 0.01f && Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f,
+                            "A short piece inherited the soil layout after the external body reset");
+                    }
                 }
 
                 bool shrank = false;
