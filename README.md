@@ -32,7 +32,7 @@ Plant crops in rows, grow your own berry bushes and mushrooms, and adjust how mu
 
 ![Crop hover text showing growth time and active bonuses](https://i.ibb.co/zHfv96hg/Screenshot-2026-06-16-020315.png)
 
-*See how rain and pollination affect the time until harvest.*
+*Check the remaining growth time and any active Farming or pollination bonuses.*
 
 ![Groundwork farming bonuses in the field](https://i.ibb.co/ycJdxWfq/Screenshot-2026-06-16-020330.png)
 

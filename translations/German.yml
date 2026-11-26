@@ -72,8 +72,6 @@ groundwork_time_hours: "{0} Std."
 groundwork_factor_farming: "Landwirtschaft {0}"
 # pollination {0}
 groundwork_factor_pollination: "Bestäubung {0}"
-# rain {0}
-groundwork_factor_rain: "Regen {0}"
 # <color=orange>Groundwork</color>
 groundwork_skill_farming_heading: "<color=orange>Groundwork</color>"
 # Higher Farming unlocks larger mass-planting patterns.

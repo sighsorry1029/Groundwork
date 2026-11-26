@@ -392,7 +392,7 @@ internal static class FarmingSkillSystem
             modified = true;
         }
         bool hasDynamicState = HasDynamicState(zdo, ForagingDynamicLastTicksKey);
-        bool dynamicConfigured = foragingTarget && IsForagingDynamicRespawnConfigured();
+        bool dynamicConfigured = foragingTarget && BeehivePollinationSystem.IsForagingRespawnBonusConfigured();
         bool useDynamicProgress = hasDynamicState || dynamicConfigured;
         modified |= useDynamicProgress;
         if (pickedTime <= 1L)
@@ -483,7 +483,7 @@ internal static class FarmingSkillSystem
             return;
         }
 
-        if (!IsForagingTarget(pickable) || !IsForagingDynamicRespawnConfigured())
+        if (!IsForagingTarget(pickable) || !BeehivePollinationSystem.IsForagingRespawnBonusConfigured())
         {
             if (hadState)
             {
@@ -501,10 +501,7 @@ internal static class FarmingSkillSystem
         }
 
         // A cache built while this target was still pickable cannot contain it.
-        if (BeehivePollinationSystem.IsForagingRespawnBonusConfigured())
-        {
-            BeehivePollinationSystem.InvalidateTargetCaches();
-        }
+        BeehivePollinationSystem.InvalidateTargetCaches();
 
         GetForagingDynamicBonusRates(
             pickable,
@@ -538,7 +535,7 @@ internal static class FarmingSkillSystem
 
         bool hasState = HasDynamicState(zdo!, ForagingDynamicLastTicksKey);
         bool shouldTrack = hasState || forFertilizer ||
-                           (IsForagingTarget(pickable) && IsForagingDynamicRespawnConfigured());
+                           (IsForagingTarget(pickable) && BeehivePollinationSystem.IsForagingRespawnBonusConfigured());
         if (!shouldTrack)
         {
             return;
@@ -734,7 +731,7 @@ internal static class FarmingSkillSystem
         }
 
         bool hasState = HasDynamicState(zdo!, PlantDynamicLastTicksKey);
-        if (!hasState && !forFertilizer && !IsPlantDynamicGrowthConfigured())
+        if (!hasState && !forFertilizer && !BeehivePollinationSystem.IsPlantGrowthBonusConfigured())
         {
             return;
         }
@@ -823,7 +820,7 @@ internal static class FarmingSkillSystem
                 out float bonusWork,
                 out float loadedMultiplier))
         {
-            if (IsPlantDynamicGrowthConfigured())
+            if (BeehivePollinationSystem.IsPlantGrowthBonusConfigured())
             {
                 BeehivePollinationSystem.GetPlantGrowthMultipliers(
                     plant,
@@ -857,7 +854,7 @@ internal static class FarmingSkillSystem
         return true;
     }
 
-    // Settle weather and pollination up to this instant before pricing paid work.
+    // Settle pollination up to this instant before pricing paid work.
     // The returned mutation grants credit only after the selected stack is debited.
     internal static Action PrepareFertilizerCredit(Component target, ZDO zdo, double seconds, bool finishes)
     {
@@ -1133,18 +1130,6 @@ internal static class FarmingSkillSystem
     private static float ResolveSkillSpeedMultiplier(float speedFactor, float skillFactor)
     {
         return Mathf.Lerp(1f, Mathf.Max(1f, speedFactor), Mathf.Clamp01(skillFactor));
-    }
-
-    private static bool IsPlantDynamicGrowthConfigured()
-    {
-        return BeehivePollinationSystem.IsPlantGrowthBonusConfigured() ||
-               GroundworkToolsDomain.WetEnvironmentPlantGrowSpeedFactor > 1.001f;
-    }
-
-    private static bool IsForagingDynamicRespawnConfigured()
-    {
-        return BeehivePollinationSystem.IsForagingRespawnBonusConfigured() ||
-               GroundworkToolsDomain.WetEnvironmentForagingRespawnSpeedFactor > 1.001f;
     }
 
     private static void GetPlantDynamicBonusRates(

@@ -95,7 +95,7 @@ In `pickables.yml`, a respawn override is in **minutes**. Omitting the time keep
 
 Each hive uses its builder's Farming level for honey capacity. Harvesting honey raises the recorded level if the harvester's level is higher. Harvesters can earn Farming experience at any level. Existing hives keep their saved level as a starting point. Dismantling and rebuilding a hive starts a new record.
 
-Hives with less overhead cover produce honey faster. Nearby pollination targets can also boost honey production. Empty hives give plants the strongest growth bonus, which fades as the hive fills. Rain can speed plant growth and forage regrowth while pausing pollination. Night and rain honey production rates are configurable.
+Hives with less overhead cover produce honey faster. Nearby pollination targets can also boost honey production. Empty hives give plants the strongest growth bonus, which fades as the hive fills. Rain pauses pollination. Night and rain honey production rates are configurable.
 
 Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover Hint` separately. Choose `Compact` for timers and a short hive production summary, `Detailed` for modifiers and explanations, or `Off` to hide Groundwork's details. Growth, respawn, and honey production continue in every mode. `Beehive Pollination Preview` shows the hive's reach and highlights its assigned plants and forage when you hover. [Hive screenshot](https://i.ibb.co/1tsPyLXh/Screenshot-2026-06-16-020255.png) · [Crop timer screenshot](https://i.ibb.co/zHfv96hg/Screenshot-2026-06-16-020315.png)
 

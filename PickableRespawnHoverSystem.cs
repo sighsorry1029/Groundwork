@@ -47,9 +47,6 @@ internal static class PickableRespawnHoverSystem
         float pollinationMultiplier = includeMultipliers
             ? BeehivePollinationSystem.GetForagingRespawnMultiplierForHover(pickable)
             : 1f;
-        float rainMultiplier = includeMultipliers
-            ? EnvironmentEffectSystem.GetWetForagingRespawnSpeedMultiplier(pickable)
-            : 1f;
         AppendEffectHoverLines(
             ref hoverText,
             timing.RemainingSeconds <= 0f
@@ -57,7 +54,6 @@ internal static class PickableRespawnHoverSystem
                 : GroundworkLocalization.FormatDuration(timing.RemainingSeconds),
             farmingMultiplier,
             pollinationMultiplier,
-            rainMultiplier,
             includeMultipliers);
     }
 
@@ -149,15 +145,11 @@ internal static class PickableRespawnHoverSystem
         float pollinationMultiplier = includeMultipliers
             ? BeehivePollinationSystem.GetPlantGrowthMultiplierForHover(plant)
             : 1f;
-        float rainMultiplier = includeMultipliers
-            ? EnvironmentEffectSystem.GetWetPlantGrowSpeedMultiplier()
-            : 1f;
         AppendEffectHoverLines(
             ref hoverText,
             GroundworkLocalization.FormatDuration(remainingSeconds),
             farmingMultiplier,
             pollinationMultiplier,
-            rainMultiplier,
             includeMultipliers);
     }
 
@@ -166,7 +158,6 @@ internal static class PickableRespawnHoverSystem
         string timeHint,
         float farmingMultiplier,
         float pollinationMultiplier,
-        float rainMultiplier,
         bool includeMultipliers)
     {
         if (includeMultipliers)
@@ -174,7 +165,6 @@ internal static class PickableRespawnHoverSystem
             List<string> parts = [];
             AddMultiplierPart(parts, farmingMultiplier, "groundwork_factor_farming", "farming {0}");
             AddMultiplierPart(parts, pollinationMultiplier, "groundwork_factor_pollination", "pollination {0}");
-            AddMultiplierPart(parts, rainMultiplier, "groundwork_factor_rain", "rain {0}");
 
             if (parts.Count > 0)
             {

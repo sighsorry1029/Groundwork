@@ -111,12 +111,6 @@ internal static class GroundworkToolsDomain
     internal static float BeehivePollinationHoneySpeedBonusPercentPerTarget =>
         Mathf.Max(0f, Farming.BeehivePollinationHoneySpeedBonusPercentPerTarget?.Value ?? 0f);
 
-    internal static float WetEnvironmentPlantGrowSpeedFactor =>
-        Mathf.Max(1f, Farming.WetEnvironmentPlantGrowSpeedFactor?.Value ?? 1f);
-
-    internal static float WetEnvironmentForagingRespawnSpeedFactor =>
-        Mathf.Max(1f, Farming.WetEnvironmentForagingRespawnSpeedFactor?.Value ?? 1f);
-
     internal static bool ForagingFeatureEnabled =>
         ForagingPickupMaxRange > 0 || ForagingRespawnSpeedFactor > 0;
 

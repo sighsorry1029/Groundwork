@@ -2066,7 +2066,7 @@ internal static class GrowthOverrideSystem
             "#                                      # use null in any position to keep automatic/live behavior.",
             "#",
             "# Farming tuple positions:",
-            "# 1. foragingTarget: true enables Groundwork range/scythe harvest, respawn scaling, pollination, rain, hover, and bonus-effect fallback.",
+            "# 1. foragingTarget: true enables Groundwork range/scythe harvest, respawn scaling, pollination, hover, and bonus-effect fallback.",
             "#                    false opts out; null keeps edible-drop automatic detection.",
             "# 2. bonusYield: true temporarily uses Farming for vanilla skill gain and bonus-yield rolls.",
             "#                false or null does not add that behavior and never disables a native Farming bonus.",

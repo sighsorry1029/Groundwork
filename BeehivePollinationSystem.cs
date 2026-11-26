@@ -996,11 +996,8 @@ internal static class BeehivePollinationSystem
         out float unloadedMultiplier)
     {
         float structuralMultiplier = GetStructuralPlantGrowthMultiplierForTarget(plant);
-        loadedMultiplier = GetLoadedPollinationMultiplier(structuralMultiplier) *
-                           EnvironmentEffectSystem.GetWetPlantGrowSpeedMultiplier();
+        loadedMultiplier = GetLoadedPollinationMultiplier(structuralMultiplier);
         unloadedMultiplier = ApplyUnloadedCatchupEffectiveness(structuralMultiplier);
-        loadedMultiplier = Mathf.Max(1f, loadedMultiplier);
-        unloadedMultiplier = Mathf.Max(1f, unloadedMultiplier);
     }
 
     internal static void GetForagingRespawnMultipliers(
@@ -1009,11 +1006,8 @@ internal static class BeehivePollinationSystem
         out float unloadedMultiplier)
     {
         float structuralMultiplier = GetStructuralForagingRespawnMultiplierForTarget(pickable);
-        loadedMultiplier = GetLoadedPollinationMultiplier(structuralMultiplier) *
-                           EnvironmentEffectSystem.GetWetForagingRespawnSpeedMultiplier(pickable);
+        loadedMultiplier = GetLoadedPollinationMultiplier(structuralMultiplier);
         unloadedMultiplier = ApplyUnloadedCatchupEffectiveness(structuralMultiplier);
-        loadedMultiplier = Mathf.Max(1f, loadedMultiplier);
-        unloadedMultiplier = Mathf.Max(1f, unloadedMultiplier);
     }
 
     internal static float GetPlantGrowthMultiplierForHover(Plant plant)

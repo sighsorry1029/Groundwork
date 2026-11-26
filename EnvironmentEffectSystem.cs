@@ -21,18 +21,6 @@ internal static class EnvironmentEffectSystem
         return IsWetEnvironment() && GroundworkToolsDomain.BeehiveRainHoneyRate <= 0.001f;
     }
 
-    internal static float GetWetPlantGrowSpeedMultiplier()
-    {
-        return IsWetEnvironment() ? GroundworkToolsDomain.WetEnvironmentPlantGrowSpeedFactor : 1f;
-    }
-
-    internal static float GetWetForagingRespawnSpeedMultiplier(Pickable pickable)
-    {
-        return IsWetEnvironment() && FarmingSkillSystem.IsForagingTarget(pickable)
-            ? GroundworkToolsDomain.WetEnvironmentForagingRespawnSpeedFactor
-            : 1f;
-    }
-
     internal static bool TryPauseBeehiveProduction(Beehive beehive, bool unloadedCatchup)
     {
         if (unloadedCatchup ||
