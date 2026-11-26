@@ -60,7 +60,7 @@ Change hotkeys and hover text in `BepInEx/config/sighsorry.Groundwork.cfg`. Each
 
 The host or server controls the YAML files in `BepInEx/config/Groundwork/`. Edit `cultivation.yml` for planting recipes, `plants.yml` for crop growth, `pickables.yml` for forage, and `Groundwork.yml` for terrain tools.
 
-Turn on **Enable Fertilizer** to use hotbar items on healthy growing plants or regrowing forage. Aim at one target and press the item's hotbar key. It uses only as many items as needed from that stack. Each Pukeberry advances the timer by 16m 40s and each piece of Rotten Meat by 8m 20s. With FineDining installed, Rotten Produce gives 8m 20s and Rotten Food gives 16m 40s. Edit `fertilizer.yml` to change the seconds per item or add item prefab names. Plants must have passed their initial 10-second health check. Forage with a separate regrowth condition, such as vineberries, keeps its normal cycle. Fertilizer is off by default.
+Fertilizer is enabled by default for healthy growing plants and regrowing forage. Aim at one target and press the item's hotbar key. It uses only as many items as needed from that stack. Each Pukeberry advances the timer by 16m 40s and each piece of Rotten Meat by 8m 20s. With FineDining installed, Rotten Produce gives 8m 20s and Rotten Food gives 16m 40s. Edit `fertilizer.yml` to change the seconds per item or add item prefab names. Plants must have passed their initial 10-second health check. Forage with a separate regrowth condition, such as vineberries, keeps its normal cycle. Server admins can turn it off with **Enable Fertilizer**.
 
 ## Compatibility
 

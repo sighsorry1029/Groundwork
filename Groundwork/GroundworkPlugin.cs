@@ -414,13 +414,13 @@ public class GroundworkPlugin : BaseUnityPlugin
     internal sealed class GeneralSettings
     {
         internal ConfigEntry<Toggle> LockConfiguration = null!;
-        internal ConfigEntry<Toggle> AdaptivePieceDescriptions = null!;
+        internal ConfigEntry<string> ScytheHandleRequiredGlobalKey = null!;
 
         internal void Bind(GroundworkPlugin plugin)
         {
             const string group = "1 - General";
             LockConfiguration = plugin.config(group, "Lock Configuration", Toggle.On, "If on, the configuration is locked and can be changed by server admins only.");
-            AdaptivePieceDescriptions = plugin.config(group, "Adaptive Piece Descriptions", Toggle.On, "Fit build piece descriptions at 10 to 14 points. Long descriptions use extra space above the materials.", synchronizedSetting: false);
+            ScytheHandleRequiredGlobalKey = plugin.config(group, "Scythe Handle Required Global Key", "defeated_bonemass", "Global key required for the Bog Witch to sell ScytheHandle. Vanilla uses defeated_dragon; Groundwork defaults to defeated_bonemass. For per-player progression and discovery of additional global keys, see YouAreNotWorthy.", synchronizedSetting: true);
         }
     }
 
@@ -455,15 +455,12 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<KeyboardShortcut> ToggleGridPlantingHotkey = null!;
         internal ConfigEntry<float> ForagingPickupMaxRange = null!;
         internal ConfigEntry<FarmingRangeHarvestTargetMode> RangeHarvestTargets = null!;
-        internal ConfigEntry<Toggle> NaturalPickableRemoval = null!;
         internal ConfigEntry<string> NaturalPickableRemovalPrefabs = null!;
-        internal ConfigEntry<string> ScytheHandleRequiredGlobalKey = null!;
         internal ConfigEntry<float> ForagingRespawnSpeedFactor = null!;
         internal ConfigEntry<float> PlantGrowSpeedFactor = null!;
         internal ConfigEntry<float> SeedChanceMultiplier = null!;
         internal ConfigEntry<Toggle> EnableCultivationYaml = null!;
         internal ConfigEntry<SoilDepletionMode> DepleteSoilOnMaturity = null!;
-        internal ConfigEntry<Toggle> DepleteCuisineSoil = null!;
         internal ConfigEntry<Toggle> ReturnForageSeed = null!;
         internal ConfigEntry<Toggle> EnableFertilizer = null!;
         internal ConfigEntry<HoverHintMode> CropHoverHint = null!;
@@ -487,31 +484,27 @@ public class GroundworkPlugin : BaseUnityPlugin
             const string plantsAndForagingGroup = "4 - Plants and Foraging";
             const string beehivesGroup = "5 - Beehives";
             const string pollinationGroup = "6 - Pollination";
-            const string scytheGroup = "7 - Scythe";
-            EnableCultivationYaml = plugin.config(plantsAndForagingGroup, "Enable Cultivation YAML", Toggle.On,
-                "Apply cultivation.yml forage planting recipes and seed drops. Off preserves the file, existing plantings, and seed items.", synchronizedSetting: true);
-            ReturnForageSeed = plugin.config(plantsAndForagingGroup, "Return Planted Forage Seed", Toggle.On,
-                "Drop the original seed or spore when a Groundwork-planted forage is uprooted or destroyed. Requires a recorded seed payment. Applies at removal time.", synchronizedSetting: true);
-            EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.Off,
-                "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
-            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off,
-                "When a crop or planted forage that needs cultivated soil ripens, turn the soil under it into dark grass. On (1×1) affects its root cell. ThreeByThree (3×3) also affects cultivated neighbors unless another plant, crop or planted forage is rooted there. Cultivate the root cell again to replant or regrow.", synchronizedSetting: true);
-            DepleteCuisineSoil = plugin.config(plantsAndForagingGroup, "Deplete ValheimCuisine Soil", Toggle.Off,
-                "Include special ValheimCuisine soils in Deplete Soil On Maturity. Re-till spent ground with the ordinary Cultivate tool to restore that cell and keep the surrounding soil.", synchronizedSetting: true);
-            SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
-                new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
-                    new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
-
             MassPlantingEnabled = plugin.config(massPlantingGroup, "Mass Planting Enabled", Toggle.On, "If on, mass planting unlocks by Farming level: 0-19 off, 20-39 plants 5, 40-59 plants 10, 60-79 plants 15, 80-99 plants 20, and 100 plants 25. With compatible Path of Valheiman stats API, Broad Sowing instead unlocks all counts up to 25. Grid planting is always available.", synchronizedSetting: true);
             ToggleGridPlantingHotkey = plugin.config(massPlantingGroup, "Toggle Grid Planting Hotkey", new KeyboardShortcut(KeyCode.G), new ConfigDescription("Local hotkey for toggling world-grid snapping while a plant piece is selected.", new AcceptableShortcuts()), synchronizedSetting: false);
             MassPlantSpacingFactor = plugin.config(massPlantingGroup, "Mass Plant Spacing Factor", 1.0f, new ConfigDescription("Multiplier for automatic mass-plant spacing. Base spacing is the selected Plant prefab growRadius * 2, so modded crops with their own growRadius are spaced automatically.", new AcceptableValueRange<float>(0.25f, 3f)), synchronizedSetting: true);
             MassPlantSkillGainFactor = plugin.config(massPlantingGroup, "Mass Plant Skill Gain Factor", 0.5f, new ConfigDescription("Additional Farming skill gain for mass planting. Vanilla grants one build-skill raise for the click; this adds (extra planted crops * factor). 0 keeps only the vanilla one-click skill gain.", new AcceptableValueRange<float>(0f, 5f)), synchronizedSetting: true);
 
+            EnableCultivationYaml = plugin.config(plantsAndForagingGroup, "Enable Cultivation YAML", Toggle.On,
+                "Apply cultivation.yml forage planting recipes and seed drops. Off preserves the file, existing plantings, and seed items.", synchronizedSetting: true);
+            ReturnForageSeed = plugin.config(plantsAndForagingGroup, "Return Planted Forage Seed", Toggle.On,
+                "Drop the original seed or spore when a Groundwork-planted forage is uprooted or destroyed. Requires a recorded seed payment. Applies at removal time.", synchronizedSetting: true);
+            EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.On,
+                "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
+            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off,
+                "When a crop or planted forage that needs cultivated soil ripens, turn the soil under it into dark grass. On (1×1) affects its root cell. ThreeByThree (3×3) also affects cultivated neighbors unless another plant, crop or planted forage is rooted there. This also applies to compatible ValheimCuisine soils. Use ordinary Cultivate to restore a spent cell and allow replanting or regrowth.", synchronizedSetting: true);
+            SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
+                new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
+                    new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
+
             PlantGrowSpeedFactor = plugin.config(plantsAndForagingGroup, "Plant Grow Speed Factor", 2.5f, new ConfigDescription("Grow speed factor at Farming skill 100 for placed Plant prefabs. Newly planted crops store the planter's Farming skill. 0 disables this feature.", new AcceptableValueRange<float>(0f, 10f)), synchronizedSetting: true);
             ForagingPickupMaxRange = plugin.config(plantsAndForagingGroup, "Foraging Pickup Max Range", 5f, new ConfigDescription("Maximum nearby pickup range in meters at Farming skill 100 for targets selected by Farming Range Harvest Targets. 0 disables this feature.", new AcceptableValueRange<float>(0f, 10f)), synchronizedSetting: true);
             RangeHarvestTargets = plugin.config(plantsAndForagingGroup, "Farming Range Harvest Targets", FarmingRangeHarvestTargetMode.ForagingOnly, "Controls which Pickables the Farming-scaled nearby pickup affects. ForagingOnly includes positive-respawn targets that drop edible food or are explicitly enabled in BepInEx/config/Groundwork/pickables.yml. ForagingAndCrops also includes mature Pickables produced by Plant grown prefabs. Scythe harvesting is unaffected.", synchronizedSetting: true);
-            NaturalPickableRemoval = plugin.config(plantsAndForagingGroup, "Natural Pickable Removal", Toggle.Off, "If on, the Cultivator can permanently remove natural Pickables whose exact prefab names are listed in Natural Pickable Removal Prefabs. Removal gives no items or harvest.", synchronizedSetting: true);
-            NaturalPickableRemovalPrefabs = plugin.config(plantsAndForagingGroup, "Natural Pickable Removal Prefabs", "Pickable_Branch, Pickable_Flint, Pickable_Dandelion, Pickable_Mushroom, Pickable_Thistle", "Comma-separated exact prefab names eligible for Natural Pickable Removal. This list has no effect while that setting is off.", synchronizedSetting: true);
+            NaturalPickableRemovalPrefabs = plugin.config(plantsAndForagingGroup, "Natural Pickable Removal Prefabs", "Pickable_Branch, Pickable_Flint, Pickable_Dandelion, Pickable_Mushroom, Pickable_Thistle", "Comma-separated exact names of wild prefabs the Cultivator can permanently uproot. Wild removal gives no items or harvest. Leave empty to disable wild removal.", synchronizedSetting: true);
             ForagingRespawnSpeedFactor = plugin.config(plantsAndForagingGroup, "Foraging Respawn Speed Factor", 5f, new ConfigDescription("Respawn speed factor at Farming skill 100 for foraging-style pickables. Targets need a positive base respawn time and must either drop edible food or be explicitly enabled in BepInEx/config/Groundwork/pickables.yml. 0 disables this feature.", new AcceptableValueRange<float>(0f, 20f)), synchronizedSetting: true);
             CropHoverHint = plugin.config(plantsAndForagingGroup, "Crop Hover Hint", HoverHintMode.Detailed, "Controls Groundwork details added to growing crop hover text. Off keeps vanilla text, Compact adds only remaining growth time, and Detailed also adds active Farming and pollination multipliers.", synchronizedSetting: false);
             ForagingHoverHint = plugin.config(plantsAndForagingGroup, "Foraging Hover Hint", HoverHintMode.Detailed, "Controls Groundwork details shown for picked respawning forage targets. Off keeps only the target name when Groundwork must provide a hidden hover proxy, Compact adds only remaining respawn time, and Detailed also adds active Farming and pollination multipliers. Pollination and target discovery remain active in every mode.", synchronizedSetting: false);
@@ -528,15 +521,15 @@ public class GroundworkPlugin : BaseUnityPlugin
             BeehivePollinationPlantGrowSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Plant Grow Speed Factor", 2f, new ConfigDescription("Plant growth speed factor near an empty active beehive. The bonus fades to x1 as the beehive fills with honey.", new AcceptableValueRange<float>(1f, 10f)), synchronizedSetting: true);
             BeehivePollinationForagingRespawnSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Foraging Respawn Speed Factor", 4f, new ConfigDescription("Foraging respawn speed factor near an empty active beehive. The bonus fades to x1 as the beehive fills with honey.", new AcceptableValueRange<float>(1f, 10f)), synchronizedSetting: true);
             BeehivePollinationHoneySpeedBonusPercentPerTarget = plugin.config(pollinationGroup, "Beehive Pollination Honey Speed Bonus Percent Per Target", 10f, new ConfigDescription("Additional honey production speed percent per counted pollination target. For example, 10 means each target adds +10%, so 24 targets gives Honey rate x3.4.", new AcceptableValueRange<float>(0f, 100f)), synchronizedSetting: true);
-
-            ScytheHandleRequiredGlobalKey = plugin.config(scytheGroup, "Scythe Handle Required Global Key", "defeated_bonemass", "Global key required for the Bog Witch to sell ScytheHandle. Vanilla uses defeated_dragon; Groundwork defaults to defeated_bonemass. For per-player progression and discovery of additional global keys, see YouAreNotWorthy.", synchronizedSetting: true);
         }
     }
 
     private ConfigEntry<T> config<T>(string group, string name, T value, ConfigDescription description, bool synchronizedSetting = true)
     {
+        // ConfigManager sorts sections and entries independently, highest order first.
+        int.TryParse(group.Split(' ')[0], out int sectionNumber);
         object[] tags = description.Tags
-            .Concat([new ConfigurationManagerAttributes { Order = -_configurationManagerOrder++ }])
+            .Concat([new ConfigurationManagerAttributes { CategoryOrder = -sectionNumber, Order = -_configurationManagerOrder++ }])
             .ToArray();
         ConfigDescription extendedDescription = new(description.Description + (synchronizedSetting ? " [Synced with Server]" : " [Not Synced with Server]"), description.AcceptableValues, tags);
         ConfigEntry<T> configEntry = Config.Bind(group, name, value, extendedDescription);
@@ -560,6 +553,7 @@ public class GroundworkPlugin : BaseUnityPlugin
 
     private class ConfigurationManagerAttributes
     {
+        [UsedImplicitly] public int? CategoryOrder;
         [UsedImplicitly] public int? Order = null!;
     }
 }

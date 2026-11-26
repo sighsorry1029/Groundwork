@@ -710,9 +710,7 @@ public static class NativePlantingProbe
         {
             var menu = Hud.instance.m_buildUi;
             var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
-            var toggle = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Natural Pickable Removal")];
             var prefabs = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Natural Pickable Removal Prefabs")];
-            var oldToggle = toggle.BoxedValue;
             var oldPrefabs = prefabs.BoxedValue;
             var binding = ZInput.instance.GetButtonDef("Remove");
             string oldBinding = binding.DisplayNameOverride;
@@ -720,7 +718,9 @@ public static class NativePlantingProbe
             {
                 var tool = Bag.AddItem("Cultivator", 1, 1, 0, 0L, "", false);
                 Check(tool != null && Player.EquipItem(tool, false), "Could not equip the cultivator");
-                toggle.BoxedValue = Enum.Parse(toggle.SettingType, "Off");
+                prefabs.BoxedValue = "";
+                yield return null;
+                yield return null;
                 menu.OpenBuildMenu();
                 var header = menu.transform.Find("bar/SelectionWindow/TabContainer");
                 var hint = header.Find("Groundwork_CultivatorMenuHint");
@@ -744,7 +744,6 @@ public static class NativePlantingProbe
                 Check(label.rectTransform.TransformPoint(label.rectTransform.rect.min).x >= iconBox.TransformPoint(iconBox.rect.max).x,
                     "Uproot text overlaps the enlarged mouse icon");
                 prefabs.BoxedValue = "Pickable_Thistle";
-                toggle.BoxedValue = Enum.Parse(toggle.SettingType, "On");
                 yield return null;
                 yield return null;
                 Check(label.text == wild, "Open menu did not show enabled wild targets");
@@ -789,7 +788,6 @@ public static class NativePlantingProbe
             finally
             {
                 binding.DisplayNameOverride = oldBinding;
-                toggle.BoxedValue = oldToggle;
                 prefabs.BoxedValue = oldPrefabs;
                 menu.Close();
             }
@@ -969,7 +967,7 @@ public static class NativePlantingProbe
         internal IEnumerator AdaptivePieceDescription()
         {
             var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
-            var setting = plugin.Config[new BepInEx.Configuration.ConfigDefinition("1 - General", "Adaptive Piece Descriptions")];
+            var clear = plugin.GetType().Assembly.GetType("Groundwork.PieceDescriptionLayout", true).GetMethod("Clear", Static);
             var hud = Hud.instance;
             var body = hud.m_pieceDescription;
             var panel = (RectTransform)body.transform.parent.parent;
@@ -979,7 +977,6 @@ public static class NativePlantingProbe
             var bench = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<Piece>();
             var pieces = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces;
             var cultivate = pieces.First(go => go && go.name == "cultivate_v2").GetComponent<Piece>();
-            var saved = setting.BoxedValue;
             var originalText = bench.m_description;
             var opened = new List<GameObject>();
             var language = Localization.instance.GetSelectedLanguage();
@@ -996,8 +993,8 @@ public static class NativePlantingProbe
                 for (var t = body.transform; t; t = t.parent)
                     if (!t.gameObject.activeSelf) { opened.Add(t.gameObject); t.gameObject.SetActive(true); }
                 Canvas.ForceUpdateCanvases();
-                setting.SetSerializedValue("Off");
                 Display(bench);
+                clear.Invoke(null, null);
                 var baseHeight = panel.rect.height;
                 var baseOffset = body.rectTransform.offsetMin;
                 var bodyBottom = Bottom(body.rectTransform);
@@ -1007,7 +1004,6 @@ public static class NativePlantingProbe
                 var originalMax = body.fontSizeMax;
                 var originalOverflow = body.overflowMode;
                 var originalAuto = body.enableAutoSizing;
-                setting.SetSerializedValue("On");
                 Lines(1);
                 Check(Fits() && Mathf.Abs(body.fontSize - 14f) < 0.1f && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f, "Short description should fit at 14pt");
 
@@ -1082,17 +1078,15 @@ public static class NativePlantingProbe
                 Check(Fits() && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f && Mathf.Abs(body.fontSize - 14f) < 0.1f,
                     "Switching to a short description should restore native bounds");
                 Lines(100);
-                setting.SetSerializedValue("Off");
-                Display(bench);
+                clear.Invoke(null, null);
                 Check(body.enableAutoSizing == originalAuto && body.fontSizeMin == originalMin && body.fontSizeMax == originalMax &&
                       body.overflowMode == originalOverflow && Mathf.Abs(panel.rect.height - baseHeight) < 0.01f &&
-                      Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f, "Disabling layout should restore original bounds and text settings");
+                      Mathf.Abs(Bottom(body.rectTransform) - bodyBottom) < 0.05f, "Clearing the HUD layout should restore original bounds and text settings");
             }
             finally
             {
                 bench.m_description = originalText;
                 Localization.instance.SetupLanguage(language);
-                setting.BoxedValue = saved;
                 foreach (var obj in opened) if (obj) obj.SetActive(false);
             }
             yield break;
@@ -1421,103 +1415,106 @@ public static class NativePlantingProbe
                     ReloadCells();
                     int AtCell(int x) => (int)cells.GetMethod("At", Static).Invoke(null, new object[] { At(x,0) });
                     Check(AtCell(0) == 1 && AtCell(1) == 1, "Legacy soil was not imported across the tile boundary");
+                    setting.SetSerializedValue("Off");
                     Grow(0, 0); Finish();
                     CheckCell(0, 0, Tilled);
-                    var enabled = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config[
-                        new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Deplete ValheimCuisine Soil")];
-                    var original = enabled.BoxedValue;
-                    try
-                    {
-                        enabled.SetSerializedValue("On");
-                        setting.SetSerializedValue("On");
-                        Grow(0, 0);
-                        Finish();
-                        CheckCell(0, 0, c => { Color32 mask = c; return mask.r == 153 && mask.g == 127 && mask.b == 1; });
-                        CheckCell(1, 0, Tilled);
-                        Check(AtCell(0) == 0 && AtCell(1) == 1, "Spent soil disabled the wrong effect cells");
-                        enabled.SetSerializedValue("Off");
-                        ReloadCells();
-                        Finish();
-                        Check(ZDOMan.instance.GetZDO(state.m_uid) != null, "Spent center destroyed existing special soil after option changed");
+                    Check(AtCell(0) == 1, "Disabled depletion removed the Cuisine effect");
+                    setting.SetSerializedValue("On");
+                    Grow(0, 0);
+                    Finish();
+                    CheckCell(0, 0, c => { Color32 mask = c; return mask.r == 153 && mask.g == 127 && mask.b == 1; });
+                    CheckCell(1, 0, Tilled);
+                    Check(AtCell(0) == 0 && AtCell(1) == 1, "Spent soil disabled the wrong effect cells");
+                    setting.SetSerializedValue("Off");
+                    ReloadCells();
+                    Finish();
+                    Check(ZDOMan.instance.GetZDO(state.m_uid) != null, "Spent center destroyed existing special soil after option changed");
 
-                        var ordinary = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
-                            .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "cultivate_v2").GetComponent<Piece>();
-                        void Till(Vector3 position)
-                        {
-                            creating = true;
-                            try { Player.PlacePiece(ordinary, position, Quaternion.identity, doAttack: false); }
-                            finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
-                            Finish();
-                        }
-                        Till(origin);
-                        CheckCell(0, 0, Tilled);
-                        Check(AtCell(0) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
-                            "Ordinary re-cultivation did not restore the original cell");
-                        var fertilizerSoil = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_Fertilized");
+                    var ordinary = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
+                        .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "cultivate_v2").GetComponent<Piece>();
+                    void Till(Vector3 position)
+                    {
                         creating = true;
-                        try { Player.PlacePiece(fertilizerSoil.GetComponent<Piece>(), origin + Vector3.up * 100f, Quaternion.identity, false); }
+                        try { Player.PlacePiece(ordinary, position, Quaternion.identity, doAttack: false); }
                         finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
                         Finish();
-                        enabled.SetSerializedValue("On");
-                        var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), At(1, 0)).GetComponent<Pickable>();
-                        State(bush).Set("Groundwork.Cultivation.Planted", true);
-                        bush.m_respawnTimeMinutes = 0.01f;
-                        var update = AccessTools.DeclaredMethod(typeof(Pickable), "UpdateRespawn");
-                        void Harvest(long when)
-                        {
-                            bush.SetPicked(true);
-                            State(bush).Set(ZDOVars.s_pickedTime, when);
-                            AccessTools.Field(typeof(Pickable), "m_pickedTime").SetValue(bush, when);
-                        }
-                        long cycle = ZNet.instance.GetTime().AddMinutes(-1).Ticks;
-                        Harvest(cycle);
-                        update.Invoke(bush, null);
-                        Finish();
-                        Check(!bush.GetPicked(), "Depleting Cuisine soil hid the ripe planted berries");
-                        CheckCell(0, 0, Tilled);
-                        CheckCell(1, 0, Dark);
-                        CheckCell(0, -1, Tilled);
-                        var edgeClick = At(0, -1);
-                        Check(Heightmap.FindHeightmap(edgeClick).IsCultivated(edgeClick), "The retill click must hit a healthy cell");
-                        Harvest(cycle + TimeSpan.TicksPerSecond);
-                        update.Invoke(bush, null);
-                        Check(bush.GetPicked(), "Planted berries regrew before re-tilling their spent Cuisine soil");
-                        Till(edgeClick);
-                        CheckCell(1, 0, Tilled);
-                        Check(AtCell(1) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
-                            "A stroke touching a spent edge texel did not restore that cell");
-                        update.Invoke(bush, null);
-                        Finish();
-                        Check(!bush.GetPicked(), "Re-tilling the Cuisine soil did not allow berry regrowth");
-                        ZNetScene.instance.Destroy(bush.gameObject);
-                        Till(edgeClick);
-                        Check(AtCell(1) == 1, "Re-tilling after the next harvest failed to restore the cell");
-                        Till(edgeClick);
-                        import.Invoke(null, null);
-                        ReloadCells();
-                        Check(AtCell(1) == 0, "A cleared legacy cell returned after re-import");
-
-                        // Vanilla's unshifted 2.5 m search misses the west tile; the
-                        // effective, rounded brush still paints its shared edge sample.
-                        var border = southwest + Vector3.right * (size * .5f);
-                        var stage = new GameObject("half-offset brush fixture");
-                        stage.SetActive(false);
-                        spawned.Add(stage);
-                        var golden = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
-                            .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_GoldenLoam");
-                        var stamp = UnityEngine.Object.Instantiate(golden, border + new Vector3(2.7f,100f,.5f),Quaternion.identity,stage.transform);
-                        stamp.GetComponent<TerrainOp>().m_settings.m_paintRadius = 2.5f;
-                        stage.SetActive(true);
-                        Finish();
-                        foreach (var map in maps.Take(2))
-                        {
-                            map.WorldToVertexMask(border, out int col, out int row);
-                            var saved = (byte[])cells.GetMethod("CellsFor", Static).Invoke(null,new object[] { map });
-                            Check(saved != null && saved[row*(map.m_width+1)+col] == 3,
-                                "Half-offset brush missed a shared border on " + map.transform.position);
-                        }
                     }
-                    finally { enabled.BoxedValue = original; setting.SetSerializedValue("ThreeByThree"); }
+                    Till(origin);
+                    CheckCell(0, 0, Tilled);
+                    Check(AtCell(0) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
+                        "Ordinary re-cultivation did not restore the original cell");
+                    var fertilizerSoil = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_Fertilized");
+                    creating = true;
+                    try { Player.PlacePiece(fertilizerSoil.GetComponent<Piece>(), origin + Vector3.up * 100f, Quaternion.identity, false); }
+                    finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                    Finish();
+                    setting.SetSerializedValue("On");
+                    var bush = Spawn(ZNetScene.instance.GetPrefab("RaspberryBush"), At(1, 0)).GetComponent<Pickable>();
+                    State(bush).Set("Groundwork.Cultivation.Planted", true);
+                    bush.m_respawnTimeMinutes = 0.01f;
+                    var update = AccessTools.DeclaredMethod(typeof(Pickable), "UpdateRespawn");
+                    void Harvest(long when)
+                    {
+                        bush.SetPicked(true);
+                        State(bush).Set(ZDOVars.s_pickedTime, when);
+                        AccessTools.Field(typeof(Pickable), "m_pickedTime").SetValue(bush, when);
+                    }
+                    long cycle = ZNet.instance.GetTime().AddMinutes(-1).Ticks;
+                    Harvest(cycle);
+                    update.Invoke(bush, null);
+                    Finish();
+                    Check(!bush.GetPicked(), "Depleting Cuisine soil hid the ripe planted berries");
+                    CheckCell(0, 0, Tilled);
+                    CheckCell(1, 0, Dark);
+                    CheckCell(0, -1, Tilled);
+                    var edgeClick = At(0, -1);
+                    Check(Heightmap.FindHeightmap(edgeClick).IsCultivated(edgeClick), "The retill click must hit a healthy cell");
+                    Harvest(cycle + TimeSpan.TicksPerSecond);
+                    update.Invoke(bush, null);
+                    Check(bush.GetPicked(), "Planted berries regrew before re-tilling their spent Cuisine soil");
+                    Till(edgeClick);
+                    CheckCell(1, 0, Tilled);
+                    Check(AtCell(1) == 1 && ZDOMan.instance.GetZDO(state.m_uid) != null,
+                        "A stroke touching a spent edge texel did not restore that cell");
+                    update.Invoke(bush, null);
+                    Finish();
+                    Check(!bush.GetPicked(), "Re-tilling the Cuisine soil did not allow berry regrowth");
+                    ZNetScene.instance.Destroy(bush.gameObject);
+                    Till(edgeClick);
+                    Check(AtCell(1) == 1, "Re-tilling after the next harvest failed to restore the cell");
+                    Till(edgeClick);
+                    import.Invoke(null, null);
+                    ReloadCells();
+                    Check(AtCell(1) == 0, "A cleared legacy cell returned after re-import");
+
+                    // Vanilla's unshifted 2.5 m search misses the west tile; the
+                    // effective, rounded brush still paints its shared edge sample.
+                    var border = southwest + Vector3.right * (size * .5f);
+                    var stage = new GameObject("half-offset brush fixture");
+                    stage.SetActive(false);
+                    spawned.Add(stage);
+                    var golden = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>()
+                        .m_itemData.m_shared.m_buildPieces.m_pieces.Single(p => p.name == "VC_Soil_GoldenLoam");
+                    var stamp = UnityEngine.Object.Instantiate(golden, border + new Vector3(2.7f,100f,.5f),Quaternion.identity,stage.transform);
+                    stamp.GetComponent<TerrainOp>().m_settings.m_paintRadius = 2.5f;
+                    stage.SetActive(true);
+                    Finish();
+                    foreach (var map in maps.Take(2))
+                    {
+                        map.WorldToVertexMask(border, out int col, out int row);
+                        var saved = (byte[])cells.GetMethod("CellsFor", Static).Invoke(null,new object[] { map });
+                        Check(saved != null && saved[row*(map.m_width+1)+col] == 3,
+                            "Half-offset brush missed a shared border on " + map.transform.position);
+                    }
+                    setting.SetSerializedValue("ThreeByThree");
+                    creating = true;
+                    try { Player.PlacePiece(fertilizerSoil.GetComponent<Piece>(), origin + Vector3.up * 100f, Quaternion.identity, false); }
+                    finally { creating = false; TerrainModifier.SetTriggerOnPlaced(false); }
+                    Finish();
+                    Check(AtCell(1) == 1, "Expected fresh Cuisine soil across the tile boundary");
+                    Grow(0, 0); Finish();
+                    Check(AtCell(1) == 0, "3×3 depletion left the adjacent Cuisine effect active");
+                    CheckCell(1, 0, Dark);
                 }
 
                 TerrainPaint(origin, TerrainModifier.PaintType.Cultivate, 10);
@@ -1573,6 +1570,7 @@ public static class NativePlantingProbe
         {
             var plugin = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance;
             var toggle = plugin.Config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Enable Fertilizer")];
+            Check(toggle.DefaultValue.ToString() == "On", "Fertilizer must be enabled in a new configuration");
             var previous = toggle.BoxedValue;
             var hover = AccessTools.Field(typeof(Player), "m_hovering");
             var berries = ZNetScene.instance.GetPrefab("Pukeberries");

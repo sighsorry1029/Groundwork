@@ -48,9 +48,6 @@ internal static class GroundworkToolsDomain
     internal static bool FarmingRangeHarvestIncludesCrops =>
         Farming.RangeHarvestTargets?.Value == GroundworkPlugin.FarmingRangeHarvestTargetMode.ForagingAndCrops;
 
-    internal static bool NaturalPickableRemovalEnabled =>
-        Farming.NaturalPickableRemoval?.Value == GroundworkPlugin.Toggle.On;
-
     internal static string NaturalPickableRemovalPrefabs =>
         Farming.NaturalPickableRemovalPrefabs?.Value ?? "";
 
@@ -58,7 +55,7 @@ internal static class GroundworkToolsDomain
     {
         get
         {
-            string configured = Farming.ScytheHandleRequiredGlobalKey?.Value?.Trim() ?? "";
+            string configured = GroundworkPlugin.Settings.General.ScytheHandleRequiredGlobalKey?.Value?.Trim() ?? "";
             return configured.Length > 0 ? configured : "defeated_bonemass";
         }
     }

@@ -44,9 +44,8 @@ internal sealed class PieceDescriptionLayout
     internal static void Show(Hud hud)
     {
         var text = hud.m_pieceDescription;
-        bool enabled = GroundworkPlugin.Settings.General.AdaptivePieceDescriptions.Value == GroundworkPlugin.Toggle.On;
-        if (!enabled || current != null && current.body != text) Clear();
-        if (!enabled || !text || !text.isActiveAndEnabled || !text.font) return;
+        if (current != null && current.body != text) Clear();
+        if (!text || !text.isActiveAndEnabled || !text.font) return;
         if (current == null)
         {
             // Only expand the vanilla arrangement: title and description in the top

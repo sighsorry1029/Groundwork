@@ -14,8 +14,7 @@ internal static partial class ValheimCuisineCompat
     private static IList? activeSoilMarkers;
     private static Retill? retill;
 
-    internal static bool CanDepleteCuisine => isOrdinaryCultivate != null &&
-        GroundworkPlugin.Settings.Farming.DepleteCuisineSoil.Value == GroundworkPlugin.Toggle.On;
+    internal static bool CanDepleteCuisine => isOrdinaryCultivate != null;
 
     private static void BindDepletion(Harmony harmony, Type? soils)
     {

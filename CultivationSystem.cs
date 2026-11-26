@@ -27,7 +27,6 @@ internal static class CultivationSystem
     private static PieceTable? _cultivatorTable;
     private static bool _originalCanRemove;
     private static bool _naturalRemovalConfigApplied;
-    private static bool _appliedNaturalRemovalEnabled;
     private static string _appliedNaturalRemovalPrefabs = "";
     private static bool? _appliedPlantingEnabled;
 
@@ -333,9 +332,8 @@ internal static class CultivationSystem
 
     internal static void RefreshNaturalRemovalConfig()
     {
-        bool enabled = GroundworkToolsDomain.NaturalPickableRemovalEnabled;
         string prefabs = GroundworkToolsDomain.NaturalPickableRemovalPrefabs;
-        if (_naturalRemovalConfigApplied && enabled == _appliedNaturalRemovalEnabled &&
+        if (_naturalRemovalConfigApplied &&
             string.Equals(prefabs, _appliedNaturalRemovalPrefabs, StringComparison.Ordinal))
         {
             return;
@@ -356,7 +354,6 @@ internal static class CultivationSystem
         NaturalRemovalTargets.Clear();
         _naturalRemovalConfigApplied = false;
         _seedProvidersChanged = false;
-        _appliedNaturalRemovalEnabled = false;
         _appliedNaturalRemovalPrefabs = "";
         _scene = null;
         _objectDb = null;
@@ -447,7 +444,6 @@ internal static class CultivationSystem
                                   _originalCanRemove;
         RefreshLoadedPieces(loadedPickables);
         RefreshNaturalRemovalPieces(loadedPickables);
-        _appliedNaturalRemovalEnabled = GroundworkToolsDomain.NaturalPickableRemovalEnabled;
         _appliedNaturalRemovalPrefabs = GroundworkToolsDomain.NaturalPickableRemovalPrefabs;
         _naturalRemovalConfigApplied = true;
         _appliedPlantingEnabled = null;
@@ -731,11 +727,7 @@ internal static class CultivationSystem
         .ToArray();
 
     private static HashSet<string> GetDesiredNaturalRemovalTargets() =>
-        GroundworkToolsDomain.NaturalPickableRemovalEnabled
-            ? new HashSet<string>(
-                NormalizeNaturalRemovalPrefabList(GroundworkToolsDomain.NaturalPickableRemovalPrefabs),
-                StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        new(NormalizeNaturalRemovalPrefabList(GroundworkToolsDomain.NaturalPickableRemovalPrefabs), StringComparer.OrdinalIgnoreCase);
 
 
     private static void Warn(string prefab, string reason)
@@ -769,7 +761,7 @@ internal static class CultivationSystem
 
         Pickable? pickable = piece.GetComponent<Pickable>();
         ZNetView? view = piece.GetComponent<ZNetView>();
-        return GroundworkToolsDomain.NaturalPickableRemovalEnabled && IsUsingCultivator(player) &&
+        return IsUsingCultivator(player) &&
                pickable != null && view != null && view.IsValid() && !IsPlantedPickable(pickable) &&
                piece.GetCreator() == 0L &&
                NaturalRemovalTargets.Contains(PrefabName(piece));
