@@ -29,12 +29,16 @@ internal static class CultivationSeedSystem
             float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out chance) && chance >= 0f && chance <= 1f;
     }
 
-    private sealed class Drop(SeedRule rule, GameObject item, Func<bool>? plantationsDrops)
+    private sealed class Drop(Pickable source, SeedRule rule, GameObject item, Func<bool>? plantationsDrops)
     {
+        internal readonly Pickable Source = source;
+        internal readonly string PlantName = source.name;
         internal readonly SeedRule Rule = rule;
         internal readonly GameObject Item = item;
         internal readonly int ItemHash = item.name.GetStableHashCode();
-        internal readonly Func<bool>? PlantationsDrops = plantationsDrops;
+
+        internal bool AvailableFor(Pickable target) => Item != null && plantationsDrops?.Invoke() != true &&
+            (target.m_itemPrefab == null || !string.Equals(target.m_itemPrefab.name, "RoyalJelly", StringComparison.OrdinalIgnoreCase));
     }
 
     private static readonly Dictionary<int, Drop> ByPlant = new();
@@ -86,18 +90,33 @@ internal static class CultivationSeedSystem
             GroundworkPlugin.ModLogger.LogWarning($"Skipping seed drop for {entry.Prefab}: '{rule.Item}' is not a registered networked item.");
             return;
         }
-        ByPlant[plant.name.GetStableHashCode()] = new Drop(rule, item, plantationsDrops);
+        ByPlant[plant.name.GetStableHashCode()] = new Drop(pickable, rule, item, plantationsDrops);
     }
+
+    private static bool HasActiveRules => ByPlant.Count != 0 && GrowthOverrideSystem.UsesCultivationYaml &&
+        (!PathOfValheimanCompatSystem.IsPresent || PathOfValheimanCompatSystem.CanCoordinateSeedDrops);
 
     private static bool TryGet(Pickable target, out Drop drop)
     {
         drop = null!;
-        if (ByPlant.Count == 0 || target == null || !GrowthOverrideSystem.UsesCultivationYaml ||
-            (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CanCoordinateSeedDrops)) return false;
+        if (target == null || !HasActiveRules) return false;
         ZNetView? view = GameAccess.PickableView(target);
         return view != null && view.IsValid() && ByPlant.TryGetValue(view.GetZDO().GetPrefab(), out drop) &&
-               drop.Item != null && drop.PlantationsDrops?.Invoke() != true &&
-               (target.m_itemPrefab == null || !string.Equals(target.m_itemPrefab.name, "RoyalJelly", StringComparison.OrdinalIgnoreCase));
+               drop.AvailableFor(target);
+    }
+
+    internal static void CollectHarvestSeeds(Action<string, string, float, float, float, bool> collect)
+    {
+        if (!HasActiveRules) return;
+        bool cuttings = PathOfValheimanCompatSystem.IsPresent;
+        if (cuttings && !PathOfValheimanCompatSystem.CuttingsRewardAvailableForCatalog()) return;
+        float multiplier = GroundworkPlugin.Settings.Farming.SeedChanceMultiplier.Value;
+        foreach (Drop drop in ByPlant.Values)
+        {
+            var rule = drop.Rule;
+            if ((rule.WildChance > 0f || rule.PlantedChance > 0f) && drop.Source && drop.AvailableFor(drop.Source))
+                collect(drop.PlantName, rule.Item, rule.WildChance, rule.PlantedChance, multiplier, cuttings);
+        }
     }
 
     internal static bool ClaimsPickable(Pickable target) => TryGet(target, out _);

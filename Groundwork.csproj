@@ -488,6 +488,7 @@
     <Compile Include="CultivatorMenuHint.cs" />
     <Compile Include="CultivationPieceIcons.cs" />
     <Compile Include="CultivationSeedSystem.cs" />
+    <Compile Include="CultivationSeedCatalog.cs" />
     <Compile Include="GroundworkSeedItems.cs" />
     <Compile Include="PlantationsSeedCompat.cs" />
     <Compile Include="PickedVisualSystem.cs" />

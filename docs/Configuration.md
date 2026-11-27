@@ -44,6 +44,8 @@ The ten active default species and the optional blue mushroom have the following
 
 Each successful harvest rolls once for one world item, including scythe and area harvests. Set either chance to 0 to disable that source. The synced `Seed Chance Multiplier At Farming 100` scales both probabilities linearly with the harvester's Farming level. With its default multiplier of 2, the chances rise from 1% wild and 0.25% planted at level 0 to 2% and 0.5% at level 100. The final chance caps at 100%.
 
+**With InventorySlots Codex**, open a forage plant to see its bonus seed or spore, or open the seed to find the plant. Hover the harvest arrow or seed icon for the wild and planted chances, the chances at Farming 100, and any PoV Cuttings requirement. The Codex follows the server's active Groundwork rules.
+
 **With Plantations**, its enabled vanilla seed drop takes priority per species. Groundwork uses one of that same Plantations seed as the planting cost. Changing the species' seed setting updates the recipe automatically. Plantations adults keep their own drops. A species whose seed provider cannot be verified or whose seed item is missing receives no Groundwork recipe.
 
 New plantings start empty and must regrow before the first harvest. **Return Planted Forage Seed** under `4 - Plants and Foraging` defaults to `On`. When a planted forage is uprooted or destroyed, one seed or spore of the kind paid for drops at its location. The host's setting at removal time applies, even if the planting recipe has since been disabled. Wild forage, free placements and plantings from builds that did not record the seed cost give no refund. Ordinary harvests still use the configured drop chances.

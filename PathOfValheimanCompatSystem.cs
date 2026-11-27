@@ -193,13 +193,23 @@ internal static class PathOfValheimanCompatSystem
 
     internal static bool CanCoordinateSeedDrops => IsActive && _povTunable != null;
 
+    private static bool CuttingsChancePositive => _povTunable!("cuttings.chance") > 0f;
+
+    internal static bool CuttingsRewardAvailableForCatalog()
+    {
+        // The catalog describes the unlock for any character. Opening it must not
+        // query the local player's nodes or change the harvest handoff on failure.
+        try { return CanCoordinateSeedDrops && CuttingsChancePositive; }
+        catch (Exception) { return false; }
+    }
+
     // Stats.Has is for the local character. Evaluate on the harvesting client, never on a remote target owner.
     internal static bool LocalCuttingsUnlocked
     {
         get
         {
             if (!CanCoordinateSeedDrops) return false;
-            try { return _hasPovStat!("Cuttings") && _povTunable!("cuttings.chance") > 0f; }
+            try { return _hasPovStat!("Cuttings") && CuttingsChancePositive; }
             catch (Exception ex)
             {
                 _povTunable = null;

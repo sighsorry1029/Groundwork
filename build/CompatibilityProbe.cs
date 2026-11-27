@@ -83,6 +83,7 @@ public static class CompatibilityProbe
             Assert(ReferenceEquals(read(original, framed), original) && framed.GetPos() == framed.Size(), "Extension after vanilla packet prefix");
             VerifyGridPlacementSnapshot(mod);
             VerifyPlaceholderLifetime(mod);
+            VerifyConfigTranslations(mod);
             HarvestSkillProbe.Run(mod, Assert);
             SeedItemProbe.Run(mod, Assert);
             PlantationsSeedProbe.Run(mod, Assert);
@@ -99,6 +100,22 @@ public static class CompatibilityProbe
         {
             System.Console.Error.WriteLine(error);
             return 1;
+        }
+    }
+
+    private static void VerifyConfigTranslations(Assembly mod)
+    {
+        var localizer = mod.GetType("LocalizationManager.Localizer", true);
+        var read = AccessTools.DeclaredMethod(localizer, "ReadBuiltIn");
+        IDictionary BuiltIn(string language) => (IDictionary)read.Invoke(null, new object[] { language });
+        var english = BuiltIn("English");
+        var keys = english.Keys.Cast<string>().Where(key => key.StartsWith("groundwork_config_", StringComparison.Ordinal)).ToArray();
+        Assert(keys.Contains("groundwork_config_enable_fertilizer_name"), "English config labels are embedded in the merged DLL");
+        foreach (string language in new[] { "Korean", "German" })
+        {
+            var translations = BuiltIn(language);
+            foreach (string key in keys)
+                Assert(!string.IsNullOrWhiteSpace(translations[key] as string), language + " is missing " + key);
         }
     }
 

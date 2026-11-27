@@ -1732,6 +1732,10 @@ internal static class GrowthOverrideSystem
                 {
                     builder.AppendLine(line);
                 }
+                if (entry is PlantGrowthOverride { ReferenceBiomeNote: { } note })
+                {
+                    builder.Append("  # ").AppendLine(note);
+                }
             }
 
             wroteOwner = true;
@@ -1867,6 +1871,7 @@ internal static class GrowthOverrideSystem
                 else
                 {
                     PlantBiomeList? referenceBiomes = null;
+                    string? referenceBiomeNote = null;
                     if (!TryBuildReferenceBiomeList(
                             prefab,
                             growingPlants,
@@ -1877,6 +1882,13 @@ internal static class GrowthOverrideSystem
                         if (unnamedBiomeBit)
                         {
                             unnamedBiomeReferencePrefabs.Add(prefabName);
+                        }
+                        else if (ValheimCuisineCompat.HasSoilControlledBiomes(prefabName) &&
+                                 growingPlants.All(p => p.m_biome == Heightmap.Biome.None))
+                        {
+                            referenceBiomeNote = "No fixed growth biome list. ValheimCuisine checks the soil at planting and growth time.";
+                            GroundworkPlugin.ModLogger.LogDebug(
+                                $"Omitting biomes for Plant prefab '{prefabName}' from {PlantsReferenceFileName}. {referenceBiomeNote}");
                         }
                         else
                         {
@@ -1891,7 +1903,8 @@ internal static class GrowthOverrideSystem
                         Prefab = prefabName,
                         GrowSecondsMin = plant.m_growTime,
                         GrowSecondsMax = plant.m_growTimeMax,
-                        Biomes = referenceBiomes
+                        Biomes = referenceBiomes,
+                        ReferenceBiomeNote = referenceBiomeNote
                     });
                 }
             }
@@ -2195,6 +2208,7 @@ internal sealed class PlantGrowthOverride
 
     public PlantBiomeList? Biomes { get; set; }
 
+    internal string? ReferenceBiomeNote { get; set; }
 }
 
 internal sealed class PlantBiomeList

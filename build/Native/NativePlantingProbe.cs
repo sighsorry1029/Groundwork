@@ -525,6 +525,23 @@ public static class NativePlantingProbe
             var seed = ObjectDB.instance.GetItemPrefab("GW_SeedRaspberry").GetComponent<ItemDrop>();
             var claims = mass.Assembly.GetType("Groundwork.CultivationSeedSystem", true).GetMethod("ClaimsPickable", Static);
             var blocks = mass.Assembly.GetType("Groundwork.CultivationSystem", true).GetMethod("BlocksPlacement", Static);
+            var catalogApi = mass.Assembly.GetType("Groundwork.CultivationSeedCatalog", true);
+            var revision = (Func<object>)Delegate.CreateDelegate(typeof(Func<object>), catalogApi.GetMethod("GetRevision"));
+            var visit = (Action<Action<string, string, float, float, float, bool>>)catalogApi.GetMethod("VisitHarvestSeeds")
+                .CreateDelegate(typeof(Action<Action<string, string, float, float, float, bool>>));
+            var config = Chainloader.PluginInfos["sighsorry.Groundwork"].Instance.Config;
+            var multiplier = config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Seed Chance Multiplier At Farming 100")];
+            var enableYaml = config[new BepInEx.Configuration.ConfigDefinition("4 - Plants and Foraging", "Enable Cultivation YAML")];
+            var originalMultiplier = multiplier.BoxedValue;
+            var originalToggle = enableYaml.BoxedValue;
+            var reload = mass.Assembly.GetType("Groundwork.GrowthOverrideSystem", true).GetMethod("ReloadFromDiskAndSync", Static);
+            var requiresCuttings = Chainloader.PluginInfos.ContainsKey("treextr.pathofvalheiman");
+            List<(string Plant, string Seed, float Wild, float Planted, float Multiplier, bool Cuttings)> Catalog()
+            {
+                var rows = new List<(string, string, float, float, float, bool)>();
+                visit((plant, item, wild, farmed, factor, node) => rows.Add((plant, item, wild, farmed, factor, node)));
+                return rows;
+            }
             void CheckSeedCost()
             {
                 var costs = raspberry.GetComponent<Piece>().m_resources;
@@ -547,17 +564,45 @@ public static class NativePlantingProbe
             try
             {
                 Check(Claimed(), "Enabled species was missing its default seed claim");
+                var first = revision();
+                var berry = Catalog().Single(row => row.Plant == raspberry.name);
+                Check(berry == (raspberry.name, seed.gameObject.name, 0.01f, 0.0025f, (float)originalMultiplier, requiresCuttings),
+                    "The public catalog did not describe the default raspberry harvest");
+                Check(first != null && ReferenceEquals(first, revision()), "Reading the catalog invalidated the published revision");
                 System.IO.File.WriteAllText(path, "- prefab: RaspberryBush\n  plantable: false\n  seedDropChance: 1, 1\n");
                 yield return Until(() => !table.m_pieces.Contains(raspberry));
                 Check(!Claimed() && State(planted) == state && state.GetBool("Groundwork.Cultivation.Planted") &&
                     (bool)blocks.Invoke(null, new object[] { planted.GetComponent<Piece>() }),
                     "Disabling a species must release its drop, block stale placement and retain the saved plant");
+                Check(!ReferenceEquals(first, revision()) && Catalog().Count == 0 && ObjectDB.instance.GetItemPrefab(seed.gameObject.name),
+                    "The catalog retained a disabled source whose seed prefab still exists");
                 System.IO.File.WriteAllText(path, "- prefab: RaspberryBush\n  resources: ['MissingModIngredient, 9']\n");
                 yield return Until(() => table.m_pieces.Contains(raspberry));
                 CheckSeedCost();
                 Check(Claimed(), "Omitted plantable and chances must restore the raspberry seed claim");
+
+                var restored = revision();
+                System.IO.File.WriteAllText(path, "- prefab: RaspberryBush\n  seedDropChance: 0.4, 0\n- prefab: Pickable_Mushroom\n  seedDropChance: 0, 0\n");
+                yield return Until(() => !ReferenceEquals(restored, revision()));
+                var changed = revision();
+                berry = Catalog().Single();
+                Check(berry == (raspberry.name, seed.gameObject.name, 0.4f, 0f, (float)originalMultiplier, requiresCuttings),
+                    "The catalog lost a wild-only source or exposed a zero-probability source");
+                multiplier.BoxedValue = (float)originalMultiplier == 3f ? 4f : 3f;
+                Check(!ReferenceEquals(changed, revision()) && Catalog().Single().Multiplier == (float)multiplier.BoxedValue,
+                    "A live Farming multiplier change left the catalog stale");
+                var active = revision();
+                enableYaml.SetSerializedValue("Off");
+                Check(!ReferenceEquals(active, revision()) && Catalog().Count == 0 && !Claimed(),
+                    "Disabling cultivation left an active harvest or Codex source");
             }
-            finally { System.IO.File.WriteAllText(path, original); }
+            finally
+            {
+                System.IO.File.WriteAllText(path, original);
+                multiplier.BoxedValue = originalMultiplier;
+                enableYaml.BoxedValue = originalToggle;
+                reload.Invoke(null, null);
+            }
         }
 
         internal IEnumerator ForageSeedRefunds()

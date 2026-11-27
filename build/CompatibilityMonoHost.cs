@@ -23,7 +23,20 @@ internal static class CompatibilityMonoHost
     [DllImport(MonoDll, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr mono_get_runtime_build_info();
     [DllImport(MonoDll, CallingConvention = CallingConvention.Cdecl)] private static extern void mono_add_internal_call(string name, IntPtr method);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NativeInt();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void NativeToEuler(IntPtr rotation, IntPtr result);
     private static readonly NativeInt ObjectOffsetStub = () => 0;
+    private static readonly NativeToEuler IdentityEulerStub = WriteIdentityEulerAngles;
+    private static bool unexpectedRotation;
+
+    // ZDO's 1.0.30 static initializer asks Unity for the Euler angles of Quaternion.identity.
+    private static void WriteIdentityEulerAngles(IntPtr rotation, IntPtr result)
+    {
+        var quaternion = new float[4];
+        Marshal.Copy(rotation, quaternion, 0, quaternion.Length);
+        if (quaternion[0] != 0 || quaternion[1] != 0 || quaternion[2] != 0 || quaternion[3] != 1)
+            unexpectedRotation = true;
+        Marshal.Copy(new float[3], 0, result, 3);
+    }
 
     private static int Main(string[] args)
     {
@@ -44,9 +57,9 @@ internal static class CompatibilityMonoHost
             if (domain == IntPtr.Zero) throw new InvalidOperationException("Mono domain initialization failed.");
             if (File.Exists(Path.Combine(Path.GetDirectoryName(args[4]), "PathOfValheiman.dll")))
             {
-                // No native Unity objects exist in this process. Only permit Object's static initializer.
                 mono_add_internal_call("UnityEngine.Object::GetOffsetOfInstanceIDInCPlusPlusObject", Marshal.GetFunctionPointerForDelegate(ObjectOffsetStub));
-                Console.WriteLine("PoV isolated probe: Unity native object offset and animation hashing are test stubs; no scene behavior is tested.");
+                mono_add_internal_call("UnityEngine.Quaternion::Internal_ToEulerRad_Injected", Marshal.GetFunctionPointerForDelegate(IdentityEulerStub));
+                Console.WriteLine("PoV isolated probe uses test stubs for the native object offset, identity rotation, and animation hashing.");
             }
             mono_domain_set_config(domain, Path.GetDirectoryName(args[3]), "CompatibilityProbe.exe.config");
             IntPtr assembly = mono_domain_assembly_open(domain, args[3]);
@@ -58,6 +71,7 @@ internal static class CompatibilityMonoHost
             IntPtr exception;
             IntPtr result = mono_runtime_invoke(method, IntPtr.Zero, IntPtr.Zero, out exception);
             if (exception != IntPtr.Zero) throw new InvalidOperationException("The managed Mono probe raised an uncaught exception.");
+            if (unexpectedRotation) throw new InvalidOperationException("The PoV probe requested Euler angles for a non-identity rotation.");
             return result == IntPtr.Zero ? 3 : Marshal.ReadInt32(mono_object_unbox(result));
         }
         catch (Exception error)

@@ -28,11 +28,28 @@ public class Localizer
     private static ConditionalWeakTable<Localization, LanguageState> LocalizationLanguages = new();
     private static readonly List<WeakReference<Localization>> LocalizationObjects = [];
     private static readonly List<string> FileExtensions = [".json", ".yml"];
+    private static readonly IDeserializer Yaml = new DeserializerBuilder().IgnoreFields().WithDuplicateKeyChecking().Build();
+    private static readonly Lazy<Dictionary<string, string>> English = new(() =>
+        ReadBuiltIn("English") ?? throw new InvalidDataException("Groundwork's embedded English translations are missing."));
     private static BaseUnityPlugin? _plugin;
     private static Harmony? _harmony;
     private static bool _patched;
 
     public static event Action? OnLocalizationComplete;
+
+    internal static string EnglishText(string key) => English.Value[key];
+
+    internal static string DisplayText(string key)
+    {
+        // Config tags can be inspected before Valheim has initialized the player's language.
+        if (LoadedTexts.Count != 0 && (FejdStartup.instance || Game.instance) &&
+            LocalizationLanguages.TryGetValue(Localization.instance, out LanguageState state) &&
+            LoadedTexts[state.Language].TryGetValue(key, out string text))
+        {
+            return text;
+        }
+        return EnglishText(key);
+    }
 
     private static BaseUnityPlugin Plugin
     {
@@ -196,41 +213,21 @@ public class Localizer
 
         LocalizationLanguages.Add(__instance, new LanguageState(language));
 
-        Dictionary<string, string> localizationFiles = FindExternalLocalizationFiles();
-        if (LoadTranslationFromAssembly("English") is not { } englishAssemblyData)
+        var localizationTexts = new Dictionary<string, string>(English.Value, StringComparer.Ordinal);
+        var files = FindExternalLocalizationFiles(language);
+        foreach (var file in files.Where(f => f.English))
         {
-            throw new Exception($"Found no English localizations in mod {Plugin.Info.Metadata.Name}. Expected an embedded resource translations/English.json or translations/English.yml.");
+            MergeFile(localizationTexts, file.Path);
         }
-
-        Dictionary<string, string>? localizationTexts = Deserialize(Encoding.UTF8.GetString(englishAssemblyData));
-        if (localizationTexts is null)
+        if (!string.Equals(language, "English", StringComparison.OrdinalIgnoreCase))
         {
-            throw new Exception($"Localization for mod {Plugin.Info.Metadata.Name} failed: Localization file was empty.");
-        }
-
-        string? localizationData = null;
-        if (language != "English")
-        {
-            if (localizationFiles.TryGetValue(language, out string localizationFile))
+            if (ReadBuiltIn(language) is { } builtIn)
             {
-                localizationData = File.ReadAllText(localizationFile);
+                foreach (var entry in builtIn) localizationTexts[entry.Key] = entry.Value;
             }
-            else if (LoadTranslationFromAssembly(language) is { } languageAssemblyData)
+            foreach (var file in files.Where(f => !f.English))
             {
-                localizationData = Encoding.UTF8.GetString(languageAssemblyData);
-            }
-        }
-
-        if (localizationData is null && localizationFiles.TryGetValue("English", out string englishLocalizationFile))
-        {
-            localizationData = File.ReadAllText(englishLocalizationFile);
-        }
-
-        if (localizationData is not null)
-        {
-            foreach (KeyValuePair<string, string> entry in Deserialize(localizationData) ?? new Dictionary<string, string>())
-            {
-                localizationTexts[entry.Key] = entry.Value;
+                MergeFile(localizationTexts, file.Path);
             }
         }
 
@@ -241,32 +238,65 @@ public class Localizer
         }
     }
 
-    private static Dictionary<string, string> FindExternalLocalizationFiles()
+    private static void MergeFile(Dictionary<string, string> texts, string path)
     {
-        Dictionary<string, string> localizationFiles = new();
-        string searchRoot = Path.GetDirectoryName(Paths.PluginPath) ?? Paths.PluginPath;
-        foreach (string file in Directory.GetFiles(searchRoot, $"{Plugin.Info.Metadata.Name}.*", SearchOption.AllDirectories)
-                     .Where(file => FileExtensions.Contains(Path.GetExtension(file))))
+        try
         {
-            string[] parts = Path.GetFileNameWithoutExtension(file).Split('.');
-            if (string.Equals(file, Path.Combine(Groundwork.GroundworkPlugin.YamlConfigDirectoryPath,
-                    Groundwork.ValheimCuisineCompat.FileName), StringComparison.OrdinalIgnoreCase)) continue;
-            if (parts.Length < 2)
+            using var reader = File.OpenText(path);
+            if (Yaml.Deserialize<Dictionary<string, string>>(reader) is { } layer)
             {
-                continue;
+                foreach (var entry in layer)
+                    if (entry.Value != null) texts[entry.Key] = entry.Value;
             }
-
-            string language = parts[1];
-            if (localizationFiles.ContainsKey(language))
-            {
-                Debug.LogWarning($"Duplicate key {language} found for {Plugin.Info.Metadata.Name}. The duplicate file found at {file} will be skipped.");
-                continue;
-            }
-
-            localizationFiles[language] = file;
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or YamlDotNet.Core.YamlException)
+        {
+            Debug.LogWarning($"Groundwork could not read translation file '{path}': {e.Message}");
+        }
+    }
 
-        return localizationFiles;
+    private static List<(string Path, bool English, int Priority)> FindExternalLocalizationFiles(string language)
+    {
+        var files = new List<(string Path, bool English, int Priority)>();
+        string modName = Plugin.Info.Metadata.Name;
+        string english = modName + ".English";
+        string selected = modName + "." + language;
+        string? dllDirectory = Path.GetDirectoryName(Plugin.Info.Location);
+        string config = Paths.ConfigPath;
+        var comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var directories = new List<DirectoryInfo> { new(Paths.BepInExRootPath) };
+        for (int i = 0; i < directories.Count; i++)
+        {
+            var directory = directories[i];
+            try
+            {
+                string path = directory.FullName;
+                bool packageParent = path.Equals(Paths.PluginPath, comparison) || path.Equals(config, comparison);
+                int priority = path.Equals(config, comparison) || path.StartsWith(config + Path.DirectorySeparatorChar, comparison) ? 2 :
+                    path.Equals(dllDirectory, comparison) ? 0 : 1;
+                foreach (var entry in directory.EnumerateFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo child)
+                    {
+                        // BepInEx profiles can link plugins, config and individual package folders.
+                        if ((child.Attributes & FileAttributes.ReparsePoint) == 0 || packageParent ||
+                            child.FullName.Equals(config, comparison) || child.FullName.Equals(Paths.PluginPath, comparison))
+                            directories.Add(child);
+                        continue;
+                    }
+                    if (!FileExtensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase)) continue;
+                    string name = Path.GetFileNameWithoutExtension(entry.Name);
+                    bool isEnglish = name.Equals(english, StringComparison.OrdinalIgnoreCase);
+                    if (isEnglish || name.Equals(selected, StringComparison.OrdinalIgnoreCase))
+                        files.Add((entry.FullName, isEnglish, priority));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Groundwork could not scan translation directory '{directory.FullName}': {e.Message}");
+            }
+        }
+        return files.OrderBy(f => f.Priority).ThenBy(f => f.Path.Replace(Path.DirectorySeparatorChar, '/'), StringComparer.Ordinal).ToList();
     }
 
     private static void UpdatePlaceholderText(Localization localization, string key)
@@ -286,13 +316,13 @@ public class Localizer
         AddWord(localization, key, text);
     }
 
-    private static byte[]? LoadTranslationFromAssembly(string language)
+    private static Dictionary<string, string>? ReadBuiltIn(string language)
     {
         foreach (string extension in FileExtensions)
         {
             if (ReadEmbeddedFileBytes("translations." + language + extension) is { } data)
             {
-                return data;
+                return Yaml.Deserialize<Dictionary<string, string>>(Encoding.UTF8.GetString(data));
             }
         }
 
@@ -310,11 +340,6 @@ public class Localizer
         }
 
         return stream.Length == 0 ? null : stream.ToArray();
-    }
-
-    private static Dictionary<string, string>? Deserialize(string data)
-    {
-        return new DeserializerBuilder().IgnoreFields().Build().Deserialize<Dictionary<string, string>?>(data);
     }
 
     private sealed class LanguageState(string language)

@@ -94,15 +94,17 @@ internal static class PathOfValheimanProbe
                 bool unlocked = false;
                 float chance = 0.06f;
                 bool CanRequest() => (bool)compat.GetProperty("LocalCuttingsUnlocked", Static).GetValue(null);
+                var catalogReward = (Func<bool>)compat.GetMethod("CuttingsRewardAvailableForCatalog", Static)
+                    .CreateDelegate(typeof(Func<bool>));
                 try
                 {
                     stats.SetValue(null, (Func<string, bool>)(name => name == "Cuttings" && unlocked));
                     tunable.SetValue(null, (Func<string, float>)(name => name == "cuttings.chance" ? chance : 0f));
-                    assert(!CanRequest(), "A locked node cannot issue a Cuttings seed claim");
+                    assert(!CanRequest() && catalogReward(), "A locked character can see the Cuttings source but cannot claim its seed");
                     unlocked = true;
                     assert(CanRequest(), "Taking Cuttings takes effect on the next harvest");
                     chance = 0f;
-                    assert(!CanRequest(), "A zero PoV seed rate remains off");
+                    assert(!CanRequest() && !catalogReward(), "A zero PoV seed rate disables the reward and its catalog source");
                     chance = 0.06f;
                     unlocked = false;
                     assert(!CanRequest(), "Refunding Cuttings revokes the next claim");

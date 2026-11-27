@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0
+
+### Updating from 1.1.21
+
+- Updated terrain tools and soil depletion for Valheim 1.0.30 and its snow system. Install Groundwork 1.2.0 on the host or dedicated server and on every client.
+- Keep your existing `cultivation.yml`. Each listed, supported forage now costs one matching seed or spore to plant. Older `resources` lists are ignored. If you used a development build with `cultivation.v2.yml`, copy the entries you want into `cultivation.yml`.
+- The Cultivator can now uproot wild objects listed in `Natural Pickable Removal Prefabs`. Empty the list to allow uprooting only planted forage. If you customized `Scythe Handle Required Global Key`, reapply it under `1 - General`.
+
+### Farming and forage
+
+- Harvest berries, mushrooms, and other forage for a chance to find seeds or spores. Ten species are enabled in a fresh configuration, with blue mushrooms available as an optional entry. Default chances per harvest are 1% for wild forage and 0.25% for planted forage. Both double at Farming 100 by default. Set `plantable: false` to disable planting and seed drops for one species, or turn off `Enable Cultivation YAML` for all species.
+- Uprooting or destroying planted forage drops the seed spent planting it by default, including seeds spent during batch planting. The host can disable this with `Return Planted Forage Seed`. Free placements and older plantings with no recorded seed cost give no refund. The Cultivator menu now shows the uproot control.
+- Use Pukeberries or Rotten Meat from the hotbar to advance plant growth or forage regrowth. Each use spends only as much of the selected stack as needed. Fertilizer is enabled by default. Set the time saved per item in `fertilizer.yml`, which also includes FineDining's Rotten Produce and Rotten Food.
+- Enable `Deplete Soil On Maturity` to turn the root cell or an eligible 3×3 area into dark grass when a crop or planted forage ripens. Harvest the ripe plant as usual, then till again for the next planting or forage harvest. Regrowth time continues to count on spent soil. Overdue forage now shows that a regrowth check is pending until it can actually be picked.
+- Beehives remember the highest Farming level of their builder or honey collectors until dismantled. Removed the separate rain bonuses for crop growth and forage regrowth. Rain still affects honey production and pollination.
+
+### Terrain tools and mod compatibility
+
+- Terrain recipes accept `cost: !or` for alternative materials. Groundwork uses the first fully affordable material in inventory slot order, then checks accessible CraftFrom or AzuCraftyBoxes storage if needed. The build panel puts the selected material first with a gold border. Compatible CraftFrom versions can also supply grid, batch, and forage planting.
+- ValheimCuisine special soils now support the adjustable brush and grid preview. Replace or deplete individual cells, including on tessellated terrain. Cultivating a spent cell restores its special soil. On first generation, `groundwork.valheimcuisine.yml` copies Cuisine's active soil costs for the host to customize. Keep Groundwork installed to use newly painted cell-based beds.
+- With compatible Path of Valheiman versions, Cuttings unlocks Groundwork's seed roll for supported forage and Wild sowing controls planting. Plantations can supply its own seed for a shared species. Compatible InventorySlots versions can show which forage drops a seed and the wild and planted chances in the Codex.
+- Added built-in German translations and localized Configuration Manager settings in English, Korean, and German. Terrain controls now show the radius beside the wheel shortcut, and long build descriptions expand upward as needed.
+
 ## 1.1.21
 
 - Reduced the standing-height and Shift+Click guidance above the build panel from a fixed font size of 16 to 12 for a more compact display while using Level Ground or Paved Road.

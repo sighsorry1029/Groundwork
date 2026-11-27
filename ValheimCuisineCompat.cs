@@ -97,6 +97,38 @@ internal static partial class ValheimCuisineCompat
         target != null && patch.DeclaringType?.Assembly == assembly &&
         PatchProcessor.GetOriginalInstructions(patch).Any(i => i.Calls(target));
 
+    internal static bool HasSoilControlledBiomes(string prefab)
+    {
+        if (prefab != "VC_Sapling_Toadstool" || canPlant == null || ignoreBiome == null) return false;
+        try
+        {
+            var soils = ignoreBiome.Method.DeclaringType!;
+            var definition = soils.Assembly.GetType("ValheimCuisine.SoilDefinition");
+            if (definition == null) return false;
+            var getSoil = AccessTools.DeclaredMethod(soils, "GetSoilOf", [typeof(Component)]);
+            var ignores = AccessTools.DeclaredMethod(definition, "IgnoresBiomeFor", [typeof(string)]);
+            var mask = AccessTools.DeclaredField(typeof(Plant), nameof(Plant.m_biome));
+            var health = AccessTools.DeclaredMethod(typeof(Plant), "UpdateHealth", [typeof(float)]);
+            var hooks = health == null ? null : Harmony.GetPatchInfo(health);
+            if (hooks == null || getSoil?.ReturnType != definition || ignores?.ReturnType != typeof(bool) || mask == null) return false;
+
+            foreach (var prefix in hooks.Prefixes)
+            {
+                var method = prefix.PatchMethod;
+                if (method.DeclaringType?.Assembly != soils.Assembly) continue;
+                var code = PatchProcessor.GetOriginalInstructions(method);
+                if (code.Any(i => i.Calls(getSoil)) && code.Any(i => i.Calls(ignores)) && code.Any(i => i.StoresField(mask)) &&
+                    hooks.Finalizers.Any(f => f.PatchMethod.DeclaringType == method.DeclaringType &&
+                        PatchProcessor.GetOriginalInstructions(f.PatchMethod).Any(i => i.StoresField(mask)))) return true;
+            }
+        }
+        catch (Exception)
+        {
+            // An unrecognized growth hook falls through to the reference generator's normal biome warning.
+        }
+        return false;
+    }
+
     internal static bool Accepts(Vector3 at, string piece) => !Installed || canPlant?.Invoke(at, piece) == true;
     internal static bool IgnoresBiome(Vector3 at, string piece) => ignoreBiome?.Invoke(at, piece) == true;
 

@@ -28,7 +28,7 @@ namespace Groundwork;
 public class GroundworkPlugin : BaseUnityPlugin
 {
     internal const string ModName = "Groundwork";
-    internal const string ModVersion = "1.1.21";
+    internal const string ModVersion = "1.2.0";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private const string JewelcraftingGuid = "org.bepinex.plugins.jewelcrafting";
@@ -62,34 +62,34 @@ public class GroundworkPlugin : BaseUnityPlugin
 
     public enum Toggle
     {
-        On = 1,
-        Off = 0
+        [ConfigChoice("on")] On = 1,
+        [ConfigChoice("off")] Off = 0
     }
 
     public enum HoverHintMode
     {
-        Off,
-        Compact,
-        Detailed
+        [ConfigChoice("off")] Off,
+        [ConfigChoice("compact")] Compact,
+        [ConfigChoice("detailed")] Detailed
     }
 
     public enum SoilDepletionMode
     {
-        Off = 0,
+        [ConfigChoice("off")] Off = 0,
         [System.ComponentModel.Description("1×1")] On = 1,
         [System.ComponentModel.Description("3×3")] ThreeByThree = 2
     }
 
     public enum FarmingRangeHarvestTargetMode
     {
-        ForagingOnly,
-        ForagingAndCrops
+        [ConfigChoice("foraging_only")] ForagingOnly,
+        [ConfigChoice("foraging_and_crops")] ForagingAndCrops
     }
 
     public enum TerrainToolRangePreviewMode
     {
-        Vanilla,
-        Grid
+        [ConfigChoice("vanilla")] Vanilla,
+        [ConfigChoice("grid")] Grid
     }
 
     private enum YamlAuthorityMode
@@ -419,8 +419,8 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal void Bind(GroundworkPlugin plugin)
         {
             const string group = "1 - General";
-            LockConfiguration = plugin.config(group, "Lock Configuration", Toggle.On, "If on, the configuration is locked and can be changed by server admins only.");
-            ScytheHandleRequiredGlobalKey = plugin.config(group, "Scythe Handle Required Global Key", "defeated_bonemass", "Global key required for the Bog Witch to sell ScytheHandle. Vanilla uses defeated_dragon; Groundwork defaults to defeated_bonemass. For per-player progression and discovery of additional global keys, see YouAreNotWorthy.", synchronizedSetting: true);
+            LockConfiguration = plugin.config(group, "Lock Configuration", Toggle.On);
+            ScytheHandleRequiredGlobalKey = plugin.config(group, "Scythe Handle Required Global Key", "defeated_bonemass", synchronizedSetting: true);
         }
     }
 
@@ -437,13 +437,13 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal void Bind(GroundworkPlugin plugin)
         {
             const string group = "2 - Terrain Tools";
-            TerrainToolRangeStep = plugin.config(group, "Terrain Tool Range Step", 0.5f, new ConfigDescription("Range adjustment step for terrain tool pieces configured in Groundwork.yml. Hoe/Cultivator use meters, and Pickaxe terrainDig uses scale units.", new AcceptableValueRange<float>(0.05f, 5f)), synchronizedSetting: false);
-            DefaultPreviewMode = plugin.config(group, "Terrain Tool Default Preview Mode", TerrainToolRangePreviewMode.Vanilla, "Default Hoe/Cultivator terrain range preview mode. Vanilla scales the existing placement ghost visuals. Grid hides those visuals and draws the exact radius plus terrain grid candidate markers.", synchronizedSetting: false);
-            TerrainToolPreviewToggleHotkey = plugin.config(group, "Terrain Tool Preview Toggle Hotkey", new KeyboardShortcut(KeyCode.G), new ConfigDescription("Local hotkey for toggling Hoe/Cultivator terrain modifying pieces between Vanilla and Grid preview while placing.", new AcceptableShortcuts()), synchronizedSetting: false);
-            ToolHud = plugin.config(group, "Tool HUD", Toggle.On, "If on, Hoe/Cultivator terrain range HUD, Pickaxe terrain dig scale key hint, and Pickaxe terrain dig tooltip are shown.", synchronizedSetting: false);
-            TerrainHeightHint = plugin.config(group, "Terrain Height Hint", Toggle.On, "Show the standing-height and Shift+Click guidance above the build panel while using Level Ground or Paved Road. Independent of Tool HUD; Paved Road requires Paved Road Smooth Height.", synchronizedSetting: false);
-            PavedRoadSmoothHeight = plugin.config(group, "Paved Road Smooth Height", Toggle.On, "If on, Paved Road applies its vanilla smooth height operation. Turn off to keep only the paved paint effect.", synchronizedSetting: false);
-            ToolWheelModifierHotkey = plugin.config(group, "Tool Wheel Modifier Hotkey", new KeyboardShortcut(KeyCode.LeftAlt), new ConfigDescription("Local hotkey held while using mouse wheel for Groundwork tool features, including mass planting count, Hoe/Cultivator terrain range, and pickaxe terrainDig scale.", new AcceptableShortcuts()), synchronizedSetting: false);
+            TerrainToolRangeStep = plugin.config(group, "Terrain Tool Range Step", 0.5f, new AcceptableValueRange<float>(0.05f, 5f), synchronizedSetting: false);
+            DefaultPreviewMode = plugin.config(group, "Terrain Tool Default Preview Mode", TerrainToolRangePreviewMode.Vanilla, synchronizedSetting: false);
+            TerrainToolPreviewToggleHotkey = plugin.config(group, "Terrain Tool Preview Toggle Hotkey", new KeyboardShortcut(KeyCode.G), new AcceptableShortcuts(), synchronizedSetting: false);
+            ToolHud = plugin.config(group, "Tool HUD", Toggle.On, synchronizedSetting: false);
+            TerrainHeightHint = plugin.config(group, "Terrain Height Hint", Toggle.On, synchronizedSetting: false);
+            PavedRoadSmoothHeight = plugin.config(group, "Paved Road Smooth Height", Toggle.On, synchronizedSetting: false);
+            ToolWheelModifierHotkey = plugin.config(group, "Tool Wheel Modifier Hotkey", new KeyboardShortcut(KeyCode.LeftAlt), new AcceptableShortcuts(), synchronizedSetting: false);
         }
     }
 
@@ -484,63 +484,48 @@ public class GroundworkPlugin : BaseUnityPlugin
             const string plantsAndForagingGroup = "4 - Plants and Foraging";
             const string beehivesGroup = "5 - Beehives";
             const string pollinationGroup = "6 - Pollination";
-            MassPlantingEnabled = plugin.config(massPlantingGroup, "Mass Planting Enabled", Toggle.On, "If on, mass planting unlocks by Farming level: 0-19 off, 20-39 plants 5, 40-59 plants 10, 60-79 plants 15, 80-99 plants 20, and 100 plants 25. With compatible Path of Valheiman stats API, Broad Sowing instead unlocks all counts up to 25. Grid planting is always available.", synchronizedSetting: true);
-            ToggleGridPlantingHotkey = plugin.config(massPlantingGroup, "Toggle Grid Planting Hotkey", new KeyboardShortcut(KeyCode.G), new ConfigDescription("Local hotkey for toggling world-grid snapping while a plant piece is selected.", new AcceptableShortcuts()), synchronizedSetting: false);
-            MassPlantSpacingFactor = plugin.config(massPlantingGroup, "Mass Plant Spacing Factor", 1.0f, new ConfigDescription("Multiplier for automatic mass-plant spacing. Base spacing is the selected Plant prefab growRadius * 2, so modded crops with their own growRadius are spaced automatically.", new AcceptableValueRange<float>(0.25f, 3f)), synchronizedSetting: true);
-            MassPlantSkillGainFactor = plugin.config(massPlantingGroup, "Mass Plant Skill Gain Factor", 0.5f, new ConfigDescription("Additional Farming skill gain for mass planting. Vanilla grants one build-skill raise for the click; this adds (extra planted crops * factor). 0 keeps only the vanilla one-click skill gain.", new AcceptableValueRange<float>(0f, 5f)), synchronizedSetting: true);
+            MassPlantingEnabled = plugin.config(massPlantingGroup, "Mass Planting Enabled", Toggle.On, synchronizedSetting: true);
+            ToggleGridPlantingHotkey = plugin.config(massPlantingGroup, "Toggle Grid Planting Hotkey", new KeyboardShortcut(KeyCode.G), new AcceptableShortcuts(), synchronizedSetting: false);
+            MassPlantSpacingFactor = plugin.config(massPlantingGroup, "Mass Plant Spacing Factor", 1.0f, new AcceptableValueRange<float>(0.25f, 3f), synchronizedSetting: true);
+            MassPlantSkillGainFactor = plugin.config(massPlantingGroup, "Mass Plant Skill Gain Factor", 0.5f, new AcceptableValueRange<float>(0f, 5f), synchronizedSetting: true);
 
-            EnableCultivationYaml = plugin.config(plantsAndForagingGroup, "Enable Cultivation YAML", Toggle.On,
-                "Apply cultivation.yml forage planting recipes and seed drops. Off preserves the file, existing plantings, and seed items.", synchronizedSetting: true);
-            ReturnForageSeed = plugin.config(plantsAndForagingGroup, "Return Planted Forage Seed", Toggle.On,
-                "Drop the original seed or spore when a Groundwork-planted forage is uprooted or destroyed. Requires a recorded seed payment. Applies at removal time.", synchronizedSetting: true);
-            EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.On,
-                "Use items from the selected hotbar stack to advance plant growth or forage regrowth. Configure seconds per item in fertilizer.yml.", synchronizedSetting: true);
-            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off,
-                "When a crop or planted forage that needs cultivated soil ripens, turn the soil under it into dark grass. On (1×1) affects its root cell. ThreeByThree (3×3) also affects cultivated neighbors unless another plant, crop or planted forage is rooted there. This also applies to compatible ValheimCuisine soils. Use ordinary Cultivate to restore a spent cell and allow replanting or regrowth.", synchronizedSetting: true);
-            SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f,
-                new ConfigDescription("Multiplier for cultivation.yml seed drop chances at Farming 100. Scales linearly from x1 at level 0 using the harvester's Farming. Final chance is capped at 100%.",
-                    new AcceptableValueRange<float>(1f, 100f)), synchronizedSetting: true);
+            EnableCultivationYaml = plugin.config(plantsAndForagingGroup, "Enable Cultivation YAML", Toggle.On, synchronizedSetting: true);
+            ReturnForageSeed = plugin.config(plantsAndForagingGroup, "Return Planted Forage Seed", Toggle.On, synchronizedSetting: true);
+            EnableFertilizer = plugin.config(plantsAndForagingGroup, "Enable Fertilizer", Toggle.On, synchronizedSetting: true);
+            DepleteSoilOnMaturity = plugin.config(plantsAndForagingGroup, "Deplete Soil On Maturity", SoilDepletionMode.Off, synchronizedSetting: true);
+            SeedChanceMultiplier = plugin.config(plantsAndForagingGroup, "Seed Chance Multiplier At Farming 100", 2f, new AcceptableValueRange<float>(1f, 100f), synchronizedSetting: true);
 
-            PlantGrowSpeedFactor = plugin.config(plantsAndForagingGroup, "Plant Grow Speed Factor", 2.5f, new ConfigDescription("Grow speed factor at Farming skill 100 for placed Plant prefabs. Newly planted crops store the planter's Farming skill. 0 disables this feature.", new AcceptableValueRange<float>(0f, 10f)), synchronizedSetting: true);
-            ForagingPickupMaxRange = plugin.config(plantsAndForagingGroup, "Foraging Pickup Max Range", 5f, new ConfigDescription("Maximum nearby pickup range in meters at Farming skill 100 for targets selected by Farming Range Harvest Targets. 0 disables this feature.", new AcceptableValueRange<float>(0f, 10f)), synchronizedSetting: true);
-            RangeHarvestTargets = plugin.config(plantsAndForagingGroup, "Farming Range Harvest Targets", FarmingRangeHarvestTargetMode.ForagingOnly, "Controls which Pickables the Farming-scaled nearby pickup affects. ForagingOnly includes positive-respawn targets that drop edible food or are explicitly enabled in BepInEx/config/Groundwork/pickables.yml. ForagingAndCrops also includes mature Pickables produced by Plant grown prefabs. Scythe harvesting is unaffected.", synchronizedSetting: true);
-            NaturalPickableRemovalPrefabs = plugin.config(plantsAndForagingGroup, "Natural Pickable Removal Prefabs", "Pickable_Branch, Pickable_Flint, Pickable_Dandelion, Pickable_Mushroom, Pickable_Thistle", "Comma-separated exact names of wild prefabs the Cultivator can permanently uproot. Wild removal gives no items or harvest. Leave empty to disable wild removal.", synchronizedSetting: true);
-            ForagingRespawnSpeedFactor = plugin.config(plantsAndForagingGroup, "Foraging Respawn Speed Factor", 5f, new ConfigDescription("Respawn speed factor at Farming skill 100 for foraging-style pickables. Targets need a positive base respawn time and must either drop edible food or be explicitly enabled in BepInEx/config/Groundwork/pickables.yml. 0 disables this feature.", new AcceptableValueRange<float>(0f, 20f)), synchronizedSetting: true);
-            CropHoverHint = plugin.config(plantsAndForagingGroup, "Crop Hover Hint", HoverHintMode.Detailed, "Controls Groundwork details added to growing crop hover text. Off keeps vanilla text, Compact adds only remaining growth time, and Detailed also adds active Farming and pollination multipliers.", synchronizedSetting: false);
-            ForagingHoverHint = plugin.config(plantsAndForagingGroup, "Foraging Hover Hint", HoverHintMode.Detailed, "Controls Groundwork details shown for picked respawning forage targets. Off keeps only the target name when Groundwork must provide a hidden hover proxy, Compact adds only remaining respawn time, and Detailed also adds active Farming and pollination multipliers. Pollination and target discovery remain active in every mode.", synchronizedSetting: false);
+            PlantGrowSpeedFactor = plugin.config(plantsAndForagingGroup, "Plant Grow Speed Factor", 2.5f, new AcceptableValueRange<float>(0f, 10f), synchronizedSetting: true);
+            ForagingPickupMaxRange = plugin.config(plantsAndForagingGroup, "Foraging Pickup Max Range", 5f, new AcceptableValueRange<float>(0f, 10f), synchronizedSetting: true);
+            RangeHarvestTargets = plugin.config(plantsAndForagingGroup, "Farming Range Harvest Targets", FarmingRangeHarvestTargetMode.ForagingOnly, synchronizedSetting: true);
+            NaturalPickableRemovalPrefabs = plugin.config(plantsAndForagingGroup, "Natural Pickable Removal Prefabs", "Pickable_Branch, Pickable_Flint, Pickable_Dandelion, Pickable_Mushroom, Pickable_Thistle", synchronizedSetting: true);
+            ForagingRespawnSpeedFactor = plugin.config(plantsAndForagingGroup, "Foraging Respawn Speed Factor", 5f, new AcceptableValueRange<float>(0f, 20f), synchronizedSetting: true);
+            CropHoverHint = plugin.config(plantsAndForagingGroup, "Crop Hover Hint", HoverHintMode.Detailed, synchronizedSetting: false);
+            ForagingHoverHint = plugin.config(plantsAndForagingGroup, "Foraging Hover Hint", HoverHintMode.Detailed, synchronizedSetting: false);
 
-            BeehiveHoverHint = plugin.config(beehivesGroup, "Beehive Hover Hint", HoverHintMode.Detailed, "Controls Groundwork details added to beehive hover text. Off keeps vanilla text, Compact adds capacity, production modifiers, and next-honey timing, and Detailed also explains how the configured bonuses work. Honey production, growth bonuses, and Farming effects remain active in every mode.", synchronizedSetting: false);
-            BeehiveCapacityFarmingLevelsPerBonusHoney = plugin.config(beehivesGroup, "Beehive Capacity Farming Levels Per Bonus Honey", 20, new ConfigDescription("Farming levels required for each +1 beehive honey capacity. 0 disables the capacity bonus.", new AcceptableValueRange<int>(0, 100)), synchronizedSetting: true);
-            BeehiveFarmingSkillGainPerHoney = plugin.config(beehivesGroup, "Beehive Farming Skill Gain Per Honey", 0.25f, new ConfigDescription("Farming skill gain for each honey harvested from a beehive. 0 disables this bonus.", new AcceptableValueRange<float>(0f, 5f)), synchronizedSetting: true);
-            BeehiveCoverMaxSpeedMultiplier = plugin.config(beehivesGroup, "Beehive Cover Max Speed Multiplier", 3f, new ConfigDescription("Honey production multiplier at 0% cover. The bonus scales linearly from x1 at the beehive max cover threshold to this value when fully open.", new AcceptableValueRange<float>(1f, 10f)), synchronizedSetting: true);
-            BeehiveNightHoneyRate = plugin.config(beehivesGroup, "Beehive Night Honey Rate", 0.5f, new ConfigDescription("Honey production rate at night. 1 is the vanilla value, 0.5 makes night production half speed, and 0 pauses night production. Unloaded catch-up uses an average day/night rate.", new AcceptableValueRange<float>(0f, 1f)), synchronizedSetting: true);
-            BeehiveRainHoneyRate = plugin.config(beehivesGroup, "Beehive Rain Honey Rate", 0.5f, new ConfigDescription("Honey production rate while the current environment is wet. 1 is the vanilla value, 0.5 makes rain production half speed, and 0 pauses rain production. Rain is not accumulated during unloaded catch-up.", new AcceptableValueRange<float>(0f, 1f)), synchronizedSetting: true);
-            BeehivePollinationPreview = plugin.config(pollinationGroup, "Beehive Pollination Preview", Toggle.On, "If on, hovering a beehive draws both its centered terrain range guide and marker highlights around assigned Plant and foraging Pickable targets. Raising the beehive shrinks the range guide, and slopes change it by direction. If the ground directly below is outside the sphere, the centered guide is hidden. The range is gray while unavailable or paused; assigned target markers are gray while rain or night pauses pollination. Target colliders and assignment still determine the actual affected objects.", synchronizedSetting: false);
-            BeehivePollinationRadius = plugin.config(pollinationGroup, "Beehive Pollination Radius", 3f, new ConfigDescription("Radius in meters for beehive pollination bonuses. 0 disables plant and foraging growth bonuses from beehives.", new AcceptableValueRange<float>(0f, 20f)), synchronizedSetting: true);
-            BeehivePollinationMaxPlants = plugin.config(pollinationGroup, "Beehive Pollination Max Plants", 24, new ConfigDescription("Maximum nearby growing plants or foraging targets counted by one beehive for pollination.", new AcceptableValueRange<int>(0, 100)), synchronizedSetting: true);
-            BeehivePollinationPlantGrowSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Plant Grow Speed Factor", 2f, new ConfigDescription("Plant growth speed factor near an empty active beehive. The bonus fades to x1 as the beehive fills with honey.", new AcceptableValueRange<float>(1f, 10f)), synchronizedSetting: true);
-            BeehivePollinationForagingRespawnSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Foraging Respawn Speed Factor", 4f, new ConfigDescription("Foraging respawn speed factor near an empty active beehive. The bonus fades to x1 as the beehive fills with honey.", new AcceptableValueRange<float>(1f, 10f)), synchronizedSetting: true);
-            BeehivePollinationHoneySpeedBonusPercentPerTarget = plugin.config(pollinationGroup, "Beehive Pollination Honey Speed Bonus Percent Per Target", 10f, new ConfigDescription("Additional honey production speed percent per counted pollination target. For example, 10 means each target adds +10%, so 24 targets gives Honey rate x3.4.", new AcceptableValueRange<float>(0f, 100f)), synchronizedSetting: true);
+            BeehiveHoverHint = plugin.config(beehivesGroup, "Beehive Hover Hint", HoverHintMode.Detailed, synchronizedSetting: false);
+            BeehiveCapacityFarmingLevelsPerBonusHoney = plugin.config(beehivesGroup, "Beehive Capacity Farming Levels Per Bonus Honey", 20, new AcceptableValueRange<int>(0, 100), synchronizedSetting: true);
+            BeehiveFarmingSkillGainPerHoney = plugin.config(beehivesGroup, "Beehive Farming Skill Gain Per Honey", 0.25f, new AcceptableValueRange<float>(0f, 5f), synchronizedSetting: true);
+            BeehiveCoverMaxSpeedMultiplier = plugin.config(beehivesGroup, "Beehive Cover Max Speed Multiplier", 3f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
+            BeehiveNightHoneyRate = plugin.config(beehivesGroup, "Beehive Night Honey Rate", 0.5f, new AcceptableValueRange<float>(0f, 1f), synchronizedSetting: true);
+            BeehiveRainHoneyRate = plugin.config(beehivesGroup, "Beehive Rain Honey Rate", 0.5f, new AcceptableValueRange<float>(0f, 1f), synchronizedSetting: true);
+            BeehivePollinationPreview = plugin.config(pollinationGroup, "Beehive Pollination Preview", Toggle.On, synchronizedSetting: false);
+            BeehivePollinationRadius = plugin.config(pollinationGroup, "Beehive Pollination Radius", 3f, new AcceptableValueRange<float>(0f, 20f), synchronizedSetting: true);
+            BeehivePollinationMaxPlants = plugin.config(pollinationGroup, "Beehive Pollination Max Plants", 24, new AcceptableValueRange<int>(0, 100), synchronizedSetting: true);
+            BeehivePollinationPlantGrowSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Plant Grow Speed Factor", 2f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
+            BeehivePollinationForagingRespawnSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Foraging Respawn Speed Factor", 4f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
+            BeehivePollinationHoneySpeedBonusPercentPerTarget = plugin.config(pollinationGroup, "Beehive Pollination Honey Speed Bonus Percent Per Target", 10f, new AcceptableValueRange<float>(0f, 100f), synchronizedSetting: true);
         }
     }
 
-    private ConfigEntry<T> config<T>(string group, string name, T value, ConfigDescription description, bool synchronizedSetting = true)
+    private ConfigEntry<T> config<T>(string group, string name, T value, AcceptableValueBase? acceptableValues = null, bool synchronizedSetting = true)
     {
-        // ConfigManager sorts sections and entries independently, highest order first.
-        int.TryParse(group.Split(' ')[0], out int sectionNumber);
-        object[] tags = description.Tags
-            .Concat([new ConfigurationManagerAttributes { CategoryOrder = -sectionNumber, Order = -_configurationManagerOrder++ }])
-            .ToArray();
-        ConfigDescription extendedDescription = new(description.Description + (synchronizedSetting ? " [Synced with Server]" : " [Not Synced with Server]"), description.AcceptableValues, tags);
-        ConfigEntry<T> configEntry = Config.Bind(group, name, value, extendedDescription);
+        var attributes = new ConfigurationManagerAttributes(group, name, synchronizedSetting, -_configurationManagerOrder++);
+        ConfigEntry<T> configEntry = Config.Bind(group, name, value,
+            new ConfigDescription(attributes.EnglishDescription, acceptableValues, attributes));
         SyncedConfigEntry<T> syncedConfigEntry = ConfigSync.AddConfigEntry(configEntry);
         syncedConfigEntry.SynchronizedConfig = synchronizedSetting;
         return configEntry;
-    }
-
-    private ConfigEntry<T> config<T>(string group, string name, T value, string description, bool synchronizedSetting = true)
-    {
-        return config(group, name, value, new ConfigDescription(description), synchronizedSetting);
     }
 
     private class AcceptableShortcuts() : AcceptableValueBase(typeof(KeyboardShortcut))
@@ -551,10 +536,37 @@ public class GroundworkPlugin : BaseUnityPlugin
         public override string ToDescriptionString() => $"# Acceptable values: {string.Join(", ", UnityInput.Current.SupportedKeyCodes)}";
     }
 
-    private class ConfigurationManagerAttributes
+    private sealed class ConfigChoiceAttribute(string choice) : System.ComponentModel.DescriptionAttribute
     {
-        [UsedImplicitly] public int? CategoryOrder;
-        [UsedImplicitly] public int? Order = null!;
+        private readonly string _key = "groundwork_config_value_" + choice;
+        public override string Description => Localizer.DisplayText(_key);
+    }
+
+    private sealed class ConfigurationManagerAttributes
+    {
+        private readonly string _categoryKey, _nameKey, _descriptionKey, _scopeKey;
+        [UsedImplicitly] public int? CategoryOrder { get; }
+        [UsedImplicitly] public int? Order { get; }
+        [UsedImplicitly] public string Category => Localizer.DisplayText(_categoryKey);
+        [UsedImplicitly] public string DispName => Localizer.DisplayText(_nameKey);
+        [UsedImplicitly] public string Description => Localizer.DisplayText(_descriptionKey) + " " + Localizer.DisplayText(_scopeKey);
+        internal string EnglishDescription => Localizer.EnglishText(_descriptionKey) + " " + Localizer.EnglishText(_scopeKey);
+
+        internal ConfigurationManagerAttributes(string group, string name, bool synced, int order)
+        {
+            // The numbered English section and option name are the persisted BepInEx identifiers.
+            int separator = group.IndexOf(" - ", StringComparison.Ordinal);
+            int sectionNumber = int.Parse(group.Substring(0, separator), System.Globalization.CultureInfo.InvariantCulture);
+            _categoryKey = "groundwork_config_category_" + KeyPart(group.Substring(separator + 3));
+            string prefix = "groundwork_config_" + KeyPart(name);
+            _nameKey = prefix + "_name";
+            _descriptionKey = prefix + "_description";
+            _scopeKey = synced ? "groundwork_config_scope_server" : "groundwork_config_scope_client";
+            CategoryOrder = -sectionNumber;
+            Order = order;
+        }
+
+        private static string KeyPart(string text) => text.ToLowerInvariant().Replace(' ', '_');
     }
 }
 
