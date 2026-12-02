@@ -28,6 +28,9 @@ internal static class CraftFromCompatSystem
     private static readonly MethodInfo Requirements = AccessTools.DeclaredMethod(typeof(Player), nameof(Player.HaveRequirements),
         new[] { typeof(Piece), typeof(Player.RequirementMode) });
     private static readonly MethodInfo PlacePiece = AccessTools.DeclaredMethod(typeof(Player), nameof(Player.PlacePiece));
+    private static readonly MethodInfo InventoryChanged = AccessTools.DeclaredMethod(typeof(Player), "OnInventoryChanged", Type.EmptyTypes);
+    private static readonly MethodInfo SetupGhost = AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost", Type.EmptyTypes);
+    [ThreadStatic] private static Player? _inventoryChangePlayer;
     private static readonly MethodInfo InventoryCount = AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.CountItems),
         new[] { typeof(string), typeof(int), typeof(bool) });
 
@@ -43,6 +46,9 @@ internal static class CraftFromCompatSystem
             _harmony = harmony;
             harmony.Patch(Requirements, transpiler: new HarmonyMethod(typeof(CraftFromCompatSystem), nameof(RequirementsTranspiler)));
             harmony.Patch(PlacePiece, transpiler: new HarmonyMethod(typeof(CraftFromCompatSystem), nameof(PlacePieceTranspiler)));
+            harmony.Patch(InventoryChanged, prefix: new HarmonyMethod(typeof(CraftFromCompatSystem), nameof(BeginInventoryChange)),
+                finalizer: new HarmonyMethod(typeof(CraftFromCompatSystem), nameof(EndInventoryChange)));
+            harmony.Patch(SetupGhost, prefix: new HarmonyMethod(typeof(CraftFromCompatSystem), nameof(AllowGhostSetup)));
             GroundworkPlugin.ModLogger.LogInfo("CraftFrom material contract 1 active for Groundwork planting.");
         }
         catch (Exception exception)
@@ -85,6 +91,47 @@ internal static class CraftFromCompatSystem
         if (!IsActive) return false;
         try { return _contract!() == 1; }
         catch { return false; }
+    }
+
+    // Paying from the player's bag rebuilds the piece list and, in vanilla, also
+    // rerolls the placement ghost. Only defer that cosmetic part of the notification.
+    private static void BeginInventoryChange(Player __instance, out Player? __state)
+    {
+        __state = _inventoryChangePlayer;
+        _inventoryChangePlayer = __instance;
+    }
+
+    private static void EndInventoryChange(Player? __state) => _inventoryChangePlayer = __state;
+
+    private static bool AllowGhostSetup(Player __instance) =>
+        !ReferenceEquals(__instance, _inventoryChangePlayer) || !MassPlantingSystem.DeferInventoryPreview(__instance);
+
+    internal static void RefreshPlacementGhost(Player player)
+    {
+        // Vanilla temporarily disables network and terrain initialization while it
+        // clones the selected prefab. Another mod's callback can throw during cloning.
+        bool networkDisabled = ZNetView.m_forceDisableInit;
+        bool terrainDisabled = TerrainOp.m_forceDisableTerrainOps;
+        var previousGhost = GameAccess.PlacementGhost(player);
+        var modifier = player.GetSelectedPiece().GetComponentInChildren<TerrainModifier>();
+        bool modifierEnabled = modifier && modifier.enabled;
+        try { SetupGhost.Invoke(player, null); }
+        catch (Exception error)
+        {
+            var partialGhost = GameAccess.PlacementGhost(player);
+            if (partialGhost && !ReferenceEquals(partialGhost, previousGhost))
+            {
+                UnityEngine.Object.Destroy(partialGhost);
+                GameAccess.PlacementGhost(player) = null!;
+            }
+            GroundworkPlugin.ModLogger.LogWarning("Could not refresh planting preview: " + error.GetBaseException().Message);
+        }
+        finally
+        {
+            ZNetView.m_forceDisableInit = networkDisabled;
+            TerrainOp.m_forceDisableTerrainOps = terrainDisabled;
+            if (modifier) modifier.enabled = modifierEnabled;
+        }
     }
 
     internal static void ExecutePlacement(Action place, Func<bool> created, Action commit)
@@ -138,9 +185,17 @@ internal static class CraftFromCompatSystem
     {
         if (!ValidateContract() || !TryCosts(piece, out string[] names, out int[] amounts))
             throw new InvalidOperationException("Material contract or planting requirements changed.");
-        bool HasHook(MethodInfo original, string name) => Harmony.GetPatchInfo(original)?.Transpilers.Any(
-            patch => patch.PatchMethod == AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), name)) == true;
-        if (!HasHook(Requirements, nameof(RequirementsTranspiler)) || !HasHook(PlacePiece, nameof(PlacePieceTranspiler)))
+        bool Installed(IEnumerable<Patch>? patches, string name)
+        {
+            var method = AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), name);
+            return patches?.Any(patch => patch.PatchMethod == method) == true;
+        }
+        var inventoryHooks = Harmony.GetPatchInfo(InventoryChanged);
+        if (!Installed(Harmony.GetPatchInfo(Requirements)?.Transpilers, nameof(RequirementsTranspiler)) ||
+            !Installed(Harmony.GetPatchInfo(PlacePiece)?.Transpilers, nameof(PlacePieceTranspiler)) ||
+            !Installed(inventoryHooks?.Prefixes, nameof(BeginInventoryChange)) ||
+            !Installed(inventoryHooks?.Finalizers, nameof(EndInventoryChange)) ||
+            !Installed(Harmony.GetPatchInfo(SetupGhost)?.Prefixes, nameof(AllowGhostSetup)))
         {
             Shutdown();
             throw new InvalidOperationException("The required planting integration patches are no longer installed.");
@@ -201,6 +256,13 @@ internal static class CraftFromCompatSystem
         {
             _harmony.Unpatch(Requirements, AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), nameof(RequirementsTranspiler)));
             _harmony.Unpatch(PlacePiece, AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), nameof(PlacePieceTranspiler)));
+            if (InventoryChanged != null)
+            {
+                _harmony.Unpatch(InventoryChanged, AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), nameof(BeginInventoryChange)));
+                _harmony.Unpatch(InventoryChanged, AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), nameof(EndInventoryChange)));
+            }
+            if (SetupGhost != null)
+                _harmony.Unpatch(SetupGhost, AccessTools.DeclaredMethod(typeof(CraftFromCompatSystem), nameof(AllowGhostSetup)));
             _harmony = null;
         }
     }

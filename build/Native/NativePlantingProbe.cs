@@ -76,6 +76,8 @@ public static class NativePlantingProbe
         }
         var cases = new (string Name, Func<Fixture, IEnumerator> Test)[]
         {
+            ("InventoryPaymentKeepsMassPlantingPreview", f => f.SharedPlantingPreview(false)),
+            ("ChangedAimCancelsPendingMassPlanting", f => f.SharedPlantingPreview(true)),
             ("OriginalPlacePieceCommitsExactCreatedPlants", NativeCreation),
             ("SecondFailureRetainsFirstPlantAndPayment", PartialFailure),
             ("ExceptionAfterReceiptRetainsPlantAndPayment", AfterReceiptFailure),
@@ -384,6 +386,92 @@ public static class NativePlantingProbe
             ghost.transform.position = __instance.transform.position + Vector3.right * 2f;
             AccessTools.Field(typeof(Player), "m_placementStatus").SetValue(__instance, Player.PlacementStatus.Valid);
             return false;
+        }
+
+        internal IEnumerator SharedPlantingPreview(bool changeAim)
+        {
+            // Let destruction of the previous fixture's colliders finish before the next click.
+            yield return null;
+            var site = changeAim ? point + Vector3.left * 12f : point;
+            var map = Heightmap.FindHeightmap(site);
+            if (!map) map = Spawn(ZoneSystem.instance.m_zonePrefab, ZoneSystem.GetZonePos(ZoneSystem.GetZone(site))).GetComponentInChildren<Heightmap>();
+            map.Poke(0, true);
+            var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+            if (!compiler) { compiler = map.GetAndCreateTerrainCompiler(); spawned.Add(compiler.gameObject); }
+            var till = new TerrainOp.Settings { m_paintCleared = true, m_paintType = TerrainModifier.PaintType.Cultivate,
+                m_paintRadius = 8f, m_paintStrength = 1f };
+            AccessTools.DeclaredMethod(typeof(TerrainComp), "DoOperation").Invoke(compiler, new object[] { site, Vector3.zero, till });
+            map.Poke(0, true);
+            Check(ZoneSystem.instance.GetGroundHeight(site, out float height), "No ground for the mass planting fixture");
+            var origin = new Vector3(site.x, height, site.z);
+            Player.enabled = false; // Hold the headless player's aim still while CraftFrom processes the request.
+            Player.transform.position = origin;
+            Chest.transform.position = origin + Vector3.back * 2f;
+            State(Chest).SetPosition(Chest.transform.position);
+            piece = ZNetScene.instance.GetPrefab("sapling_carrot").GetComponent<Piece>();
+            input = ObjectDB.instance.GetItemPrefab("Cultivator").GetComponent<ItemDrop>();
+            Add(Bag, 1);
+            var tool = Bag.GetAllItems().Single();
+            input = piece.m_resources.Single().m_resItem;
+            Add(Bag, changeAim ? 1 : 2);
+            if (changeAim) { Add(Box, 1); RemoteOwner(); }
+            Invalidate();
+            Player.GetSkills().CheatRaiseSkill("Farming", 100, false);
+            Check(Player.EquipItem(tool) && Player.SetSelectedPiece(piece), "Could not select the carrot for mass planting");
+            AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
+            Hud.CloseBuildUi();
+            mass.GetMethod("EnsureActivePlantSelection", Static).Invoke(null, new object[] { Player, piece });
+            mass.GetField("_selectedPlantCount", Static).SetValue(null, 5);
+            fixturePatches.Patch(AccessTools.Method(typeof(Player), "UpdatePlacementGhost"),
+                prefix: new HarmonyMethod(typeof(Fixture), nameof(TerrainGhost)));
+            var batch = mass.GetField("_sharedPlantingBatch", Static);
+            var ghostField = AccessTools.Field(typeof(Player), "m_placementGhost");
+            var original = (GameObject)ghostField.GetValue(Player);
+            GameObject[] Crops() => Resources.FindObjectsOfTypeAll<Plant>().Select(p => p.gameObject)
+                .Where(p => Utils.GetPrefabName(p) == piece.name && Vector3.Distance(p.transform.position, origin) < 10f &&
+                    p.GetComponent<ZNetView>() is ZNetView view && view.IsValid()).ToArray();
+            var before = Crops().Select(p => State(p).m_uid).ToHashSet();
+            var menuInstance = AccessTools.Field(typeof(Menu), "m_instance");
+            var previousMenu = Menu.instance;
+            creating = true;
+            try
+            {
+                // The dedicated fixture has no user who can dismiss its startup menu.
+                menuInstance.SetValue(null, null);
+                Check((bool)mass.GetMethod("CanUsePlantingControls", Static).Invoke(null, new object[] { Player }),
+                    $"Planting controls unavailable: place={Player.InPlaceMode()} build={Hud.IsPieceSelectionVisible()} radial={Hud.InRadial()} inventory={InventoryGui.IsVisible()} menu={Menu.IsVisible()} console={Console.IsVisible()}");
+                Check(Available(2) == 2, "CraftFrom must see both seeds before the click");
+                Player.TryPlacePiece(piece);
+                Check(batch.GetValue(null) != null, "Click did not enter the Groundwork shared planting path");
+                if (changeAim)
+                {
+                    var valid = mass.GetMethod("ValidateSharedPlanting", Static);
+                    var pending = new[] { batch.GetValue(null) };
+                    Check(State(Chest).GetOwner() == UnresponsiveOwner && Count() == 2 &&
+                        (bool)valid.Invoke(null, pending), "The request was not valid while waiting for the chest");
+                    original.transform.position += Vector3.forward;
+                    Check(!(bool)valid.Invoke(null, pending), "Changing aim kept a pending payment valid");
+                    mass.GetMethod("UpdateInput", Static).Invoke(null, new object[] { Player });
+                    State(Chest).SetOwner(ZNet.GetUID());
+                }
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (batch.GetValue(null) != null && Time.realtimeSinceStartup < deadline) yield return null;
+                yield return null;
+                var created = Crops().Where(p => !before.Contains(State(p).m_uid)).ToArray();
+                spawned.AddRange(created);
+                Check(batch.GetValue(null) == null && Count() == (changeAim ? 2 : 0) &&
+                    created.Select(p => State(p).m_uid).Distinct().Count() == (changeAim ? 0 : 2),
+                    $"Unexpected planting outcome: {Count()} seeds left and {created.Length} new crops");
+                if (!changeAim) Check(!ReferenceEquals(original, ghostField.GetValue(Player)),
+                    "The deferred inventory preview was never refreshed");
+            }
+            finally
+            {
+                mass.GetMethod("CancelSharedPlanting", Static).Invoke(null, null);
+                menuInstance.SetValue(null, previousMenu);
+                creating = false;
+                TerrainModifier.SetTriggerOnPlaced(false);
+            }
         }
 
         internal IEnumerator TerrainAlternativeCosts()

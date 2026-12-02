@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed mass planting with CraftFrom when using seeds from your inventory. Clicking could rotate the planting preview and leave the ground empty. Moving your aim or rotating the grid while waiting for materials from a chest cancels the pending placement.
+
 ## 1.2.0
 
 ### Updating from 1.1.21

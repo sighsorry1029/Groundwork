@@ -124,6 +124,7 @@ internal static class MassPlantingSystem
         internal readonly Vector3 PlayerPosition = player.transform.position;
         internal readonly int WantedCount = wantedCount;
         internal readonly bool GridMode = _gridPlantingMode;
+        internal readonly bool GridRotated = _gridPlantGroupRotated;
         internal readonly Vector3 GroupRight = _activePlantGroupRight;
         internal readonly Vector3 GroupForward = _activePlantGroupForward;
         internal readonly string[] Names = names;
@@ -132,6 +133,7 @@ internal static class MassPlantingSystem
         internal IDisposable? Token;
         internal PendingPlantPlacement? Current;
         internal int Committed;
+        internal bool RefreshGhost;
         internal bool Closed;
     }
 
@@ -509,6 +511,23 @@ internal static class MassPlantingSystem
         }
     }
 
+    private static bool HasBatchPreview(SharedPlantingBatch batch, Player player) =>
+        ReferenceEquals(batch.Player, player) && batch.Ghost != null &&
+        ReferenceEquals(GameAccess.PlacementGhost(player), batch.Ghost) &&
+        ReferenceEquals(player.GetSelectedPiece(), batch.Piece) && ReferenceEquals(GameAccess.RightItem(player), batch.Tool);
+
+    private static bool HasBatchAim(SharedPlantingBatch batch) =>
+        (batch.Ghost.transform.position - batch.Position).sqrMagnitude <= 0.0025f &&
+        Quaternion.Angle(batch.Ghost.transform.rotation, batch.Rotation) <= 0.1f;
+
+    internal static bool DeferInventoryPreview(Player player)
+    {
+        var batch = _sharedPlantingBatch;
+        if (batch == null || !HasBatchPreview(batch, player) || !HasBatchAim(batch)) return false;
+        batch.RefreshGhost = true;
+        return true;
+    }
+
     private static bool ValidateSharedPlanting(SharedPlantingBatch batch)
     {
         Player player = batch.Player;
@@ -516,14 +535,12 @@ internal static class MassPlantingSystem
         if (batch.Closed || !ReferenceEquals(_sharedPlantingBatch, batch) ||
             player == null || piece == null || player != Player.m_localPlayer || player.IsDead() || player.IsTeleporting() ||
             !CraftFromCompatSystem.ValidateContract() || !CanUsePlantingControls(player) ||
-            !ReferenceEquals(player.GetSelectedPiece(), piece) || !ReferenceEquals(GameAccess.RightItem(player), batch.Tool) ||
+            !HasBatchPreview(batch, player) || !HasBatchAim(batch) ||
             player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) ||
             CultivationSystem.BlocksPlacement(piece) || GetCurrentPlantCount(player, piece) != batch.WantedCount ||
-            _gridPlantingMode != batch.GridMode || _activePlantGroupRight != batch.GroupRight || _activePlantGroupForward != batch.GroupForward ||
+            _gridPlantingMode != batch.GridMode || (batch.GridMode && batch.GridRotated != _gridPlantGroupRotated) ||
+            _activePlantGroupRight != batch.GroupRight || _activePlantGroupForward != batch.GroupForward ||
             (player.transform.position - batch.PlayerPosition).sqrMagnitude > 0.01f ||
-            batch.Ghost == null || !ReferenceEquals(GameAccess.PlacementGhost(player), batch.Ghost) ||
-            (batch.Ghost.transform.position - batch.Position).sqrMagnitude > 0.0025f ||
-            Quaternion.Angle(batch.Ghost.transform.rotation, batch.Rotation) > 0.1f ||
             !CraftFromCompatSystem.TryCosts(piece, out string[] names, out int[] amounts) ||
             !names.SequenceEqual(batch.Names) || !amounts.SequenceEqual(batch.Amounts)) return false;
         if (piece.m_craftingStation != null &&
@@ -656,6 +673,9 @@ internal static class MassPlantingSystem
             GroundworkPlugin.ModLogger.LogError($"Shared planting completion mismatch: created {batch.Committed}, paid {count}, {status}.");
         else if (status == "failed" || status == "interrupted" || status == "rollback-failed")
             GroundworkPlugin.ModLogger.LogWarning($"Shared planting stopped after {count} created crops ({status}).");
+        if (batch.RefreshGhost && batch.Player != null && batch.Player == Player.m_localPlayer &&
+            HasBatchPreview(batch, batch.Player) && HasBatchAim(batch))
+            CraftFromCompatSystem.RefreshPlacementGhost(batch.Player);
     }
 
     private static void CancelSharedPlanting()
