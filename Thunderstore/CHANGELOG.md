@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- Fixed single planting with CraftFrom. You can now plant blueberry bushes and other forage one at a time with the grid on or off. This also fixes single crops planted with the grid on.
+- If you change the planting count while waiting for seeds from a chest, the pending placement is canceled without spending any seeds.
+
 ## 1.2.1
 
 - Fixed mass planting with CraftFrom when using seeds from your inventory. Clicking could rotate the planting preview and leave the ground empty. Moving your aim or rotating the grid while waiting for materials from a chest cancels the pending placement.

@@ -112,7 +112,7 @@ internal static class MassPlantingSystem
     }
 
     private sealed class SharedPlantingBatch(Player player, Piece piece, Plant? plant, ItemDrop.ItemData tool,
-        GameObject ghost, Vector3 position, Quaternion rotation, int wantedCount, string[] names, int[] amounts)
+        GameObject ghost, Vector3 position, Quaternion rotation, int selectedCount, string[] names, int[] amounts)
     {
         internal readonly Player Player = player;
         internal readonly Piece Piece = piece;
@@ -122,7 +122,8 @@ internal static class MassPlantingSystem
         internal readonly Vector3 Position = position;
         internal readonly Quaternion Rotation = rotation;
         internal readonly Vector3 PlayerPosition = player.transform.position;
-        internal readonly int WantedCount = wantedCount;
+        // Zero means mass planting is off, even though the request places one instance.
+        internal readonly int SelectedCount = selectedCount;
         internal readonly bool GridMode = _gridPlantingMode;
         internal readonly bool GridRotated = _gridPlantGroupRotated;
         internal readonly Vector3 GroupRight = _activePlantGroupRight;
@@ -319,7 +320,7 @@ internal static class MassPlantingSystem
         BuildPlantSlots(wantedCount, spacing, wantsGridSnap, player.transform.position - basePosition, right, forward);
         if (UsesSharedMaterials(player, piece))
         {
-            BeginSharedPlanting(player, piece, plant, ghost, basePosition, rotation, wantedCount, placeLimit,
+            BeginSharedPlanting(player, piece, plant, ghost, basePosition, rotation, currentPlantCount, placeLimit,
                 wantsMassPlant, right, forward);
             // Player.Update must not perform its normal first-placement payment:
             // CFC settles materials and this batch settles every other cost.
@@ -457,7 +458,7 @@ internal static class MassPlantingSystem
     }
 
     private static void BeginSharedPlanting(Player player, Piece piece, Plant? plant, GameObject ghost,
-        Vector3 basePosition, Quaternion rotation, int wantedCount, int placeLimit, bool randomize,
+        Vector3 basePosition, Quaternion rotation, int selectedCount, int placeLimit, bool randomize,
         Vector3 right, Vector3 forward)
     {
         ItemDrop.ItemData? tool = GameAccess.RightItem(player);
@@ -466,7 +467,7 @@ internal static class MassPlantingSystem
             PlantSlots.Clear();
             return;
         }
-        var batch = new SharedPlantingBatch(player, piece, plant, tool, ghost, basePosition, rotation, wantedCount, names, amounts);
+        var batch = new SharedPlantingBatch(player, piece, plant, tool, ghost, basePosition, rotation, selectedCount, names, amounts);
         PlacementFailure firstFailure = PlacementFailure.None;
         try
         {
@@ -537,7 +538,7 @@ internal static class MassPlantingSystem
             !CraftFromCompatSystem.ValidateContract() || !CanUsePlantingControls(player) ||
             !HasBatchPreview(batch, player) || !HasBatchAim(batch) ||
             player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) ||
-            CultivationSystem.BlocksPlacement(piece) || GetCurrentPlantCount(player, piece) != batch.WantedCount ||
+            CultivationSystem.BlocksPlacement(piece) || GetCurrentPlantCount(player, piece) != batch.SelectedCount ||
             _gridPlantingMode != batch.GridMode || (batch.GridMode && batch.GridRotated != _gridPlantGroupRotated) ||
             _activePlantGroupRight != batch.GroupRight || _activePlantGroupForward != batch.GroupForward ||
             (player.transform.position - batch.PlayerPosition).sqrMagnitude > 0.01f ||
