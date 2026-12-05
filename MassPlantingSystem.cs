@@ -17,6 +17,7 @@ internal static class MassPlantingSystem
     private const float AffordableCountCacheLifetimeSeconds = 0.2f;
     private const float FallbackPlantPositionTolerance = 0.05f;
     private const int FirstMassPlantingUnlockLevel = 20;
+    private static readonly int MagecapSaplingHash = "sapling_magecap".GetStableHashCode();
     private static readonly int[] MassPlantCountOptions = [5, 10, 15, 20, 25];
     private static readonly int OriginalGhostColorProperty = Shader.PropertyToID("_Color");
     private static readonly int OriginalGhostEmissionColorProperty = Shader.PropertyToID("_EmissionColor");
@@ -1597,6 +1598,12 @@ internal static class MassPlantingSystem
         if (plant.m_growRadiusVines > 0f)
         {
             baseSpacing = Mathf.Max(baseSpacing, plant.m_growRadiusVines * 2f);
+        }
+        else if (plant.m_growRadius == 0.8f && ZNetScene.instance != null &&
+                 piece.gameObject == ZNetScene.instance.GetPrefab(MagecapSaplingHash))
+        {
+            // Vanilla Magecap needs 0.8 m plus the neighboring sapling's 0.18 m collider.
+            baseSpacing = 1f;
         }
 
         return Mathf.Max(0.25f, baseSpacing * GroundworkToolsDomain.MassPlantSpacingFactor);

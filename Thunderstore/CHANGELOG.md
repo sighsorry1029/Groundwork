@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+
+- Reduced the default grid and mass planting spacing for Magecaps from 1.6 m to 1 m so their rows line up with Jotun Puffs. Your `Mass Plant Spacing Factor` still applies. Other plants keep their existing spacing.
+
 ## 1.2.2
 
 - Fixed single planting with CraftFrom. You can now plant blueberry bushes and other forage one at a time with the grid on or off. This also fixes single crops planted with the grid on.
