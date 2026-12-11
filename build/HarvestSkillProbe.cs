@@ -50,6 +50,7 @@ internal static class HarvestSkillProbe
 
         int seedMarker = (int)sync.GetField("SeedMarker", HiddenStatic).GetRawConstantValue();
         int cuttingsMarker = (int)sync.GetField("CuttingsMarker", HiddenStatic).GetRawConstantValue();
+        int rateMarker = (int)sync.GetField("WildRateMarker", HiddenStatic).GetRawConstantValue();
         foreach (int suffix in new[] { 0, 1, 2, 3, 4 })
         {
             var pkg = packet(4, 36f);
@@ -62,6 +63,24 @@ internal static class HarvestSkillProbe
                 (int)args[2].GetType().GetField("RequestedSeed", HiddenInstance).GetValue(args[2]) == (suffix == 2 || suffix == 4 ? 8123 : 0) &&
                 (bool)args[2].GetType().GetField("FromCuttings", HiddenInstance).GetValue(args[2]) == (suffix == 4),
                 "Only a complete recognized pick suffix requests a seed; other packets preserve ordinary harvesting: " + suffix);
+        }
+
+        foreach (bool cuttings in new[] { false, true })
+        foreach (float? rate in new float?[] { 2.5f, null, float.NaN, float.PositiveInfinity, -2f })
+        {
+            var pkg = packet(4, 36f);
+            pkg.SetPos(pkg.Size());
+            if (cuttings) { pkg.Write(cuttingsMarker); pkg.Write(8123); }
+            pkg.Write(rateMarker);
+            if (rate.HasValue) pkg.Write(rate.Value);
+            pkg.SetPos(0);
+            object[] args = { pkg, 4, null, false };
+            check((bool)read.Invoke(null, args) && pkg.GetPos() == 0, "A regrowth suffix preserves the vanilla harvest");
+            object snapshot = args[2];
+            check((float)snapshot.GetType().GetField("WildRate", HiddenInstance).GetValue(snapshot) == (rate == 2.5f ? 2.5f : 1f) &&
+                (int)snapshot.GetType().GetField("RequestedSeed", HiddenInstance).GetValue(snapshot) == (cuttings ? 8123 : 0) &&
+                (bool)snapshot.GetType().GetField("FromCuttings", HiddenInstance).GetValue(snapshot) == cuttings,
+                "Decode or discard the optional rate independently of the seed claim");
         }
 
         foreach (float level in new[] { 0f, 1f, 100f })
@@ -147,7 +166,7 @@ internal static class HarvestSkillProbe
                 : AccessTools.DeclaredMethod(typeof(Beehive), "Extract");
             var instructions = PatchProcessor.GetOriginalInstructions(original).ToList();
             var patched = ((IEnumerable<CodeInstruction>)sync.GetMethod("ReplaceSend", HiddenStatic)
-                .Invoke(null, new object[] { instructions, pick })).ToList();
+                .Invoke(null, new object[] { instructions, pick, PatchProcessor.CreateILGenerator() })).ToList();
             string replacement = pick ? "SendPick" : "Send";
             int index = patched.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == sync && m.Name == replacement);
             check(index >= 0 && patched.Count(i => i.operand is MethodInfo m && m.DeclaringType == sync && m.Name == replacement) == 1,

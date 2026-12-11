@@ -21,10 +21,7 @@ groundwork_beehive_header_farming: "{0} ({1} {2}/{3}, Max. +{4})"
 groundwork_beehive_cover: "Abdeckung: {0} ({1})"
 # Pollination: {0}/{1} ({2})
 groundwork_beehive_pollination: "Bestäubung: {0}/{1} ({2})"
-# Night: {0}
-groundwork_beehive_night_rate: "Nacht: {0}"
-# Rain: {0}
-groundwork_beehive_rain_rate: "Regen: {0}"
+groundwork_beehive_sleeping_rate: "Schlaffaktor {0}"
 # Next honey: {0}
 groundwork_beehive_next_honey: "Nächster Honig: {0}"
 # Next honey: {0} (Honey rate {1})
@@ -47,10 +44,7 @@ groundwork_beehive_status_full: "voll"
 groundwork_beehive_status_wrong_biome: "falsches Biom"
 # blocked
 groundwork_beehive_status_blocked: "zu stark abgedeckt"
-# paused by rain
-groundwork_beehive_status_paused_by_rain: "durch Regen pausiert"
-# paused by night
-groundwork_beehive_status_paused_by_night: "die Bienen schlafen"
+groundwork_beehive_status_paused: "pausiert"
 # unknown
 groundwork_beehive_status_unknown: "unbekannt"
 # ready
@@ -227,19 +221,15 @@ groundwork_config_beehive_farming_skill_gain_per_honey_name: "Landwirtschaftserf
 groundwork_config_beehive_farming_skill_gain_per_honey_description: "Bestimmt den Zuwachs in Landwirtschaft für jede Einheit Honig, die du aus einem Bienenstock erntest. 0 deaktiviert diesen Bonus."
 groundwork_config_beehive_cover_max_speed_multiplier_name: "Honigtempo bei freiem Standort"
 groundwork_config_beehive_cover_max_speed_multiplier_description: "Multiplikator für die Honigproduktion bei 0 % Abdeckung. An der maximal zulässigen Abdeckung des Bienenstocks beträgt der Faktor 1. Mit zunehmender Offenheit steigt er linear bis zum eingestellten Wert."
-groundwork_config_beehive_night_honey_rate_name: "Honigtempo bei Nacht"
-groundwork_config_beehive_night_honey_rate_description: "Bestimmt die nächtliche Honigproduktion. 1 entspricht dem Grundspiel, 0,5 halbiert das Tempo und 0 pausiert die Produktion bei Nacht. Für Zeiten, in denen der Bienenstock nicht geladen war, gilt ein Mittelwert aus Tag und Nacht."
-groundwork_config_beehive_rain_honey_rate_name: "Honigtempo bei Regen"
-groundwork_config_beehive_rain_honey_rate_description: "Bestimmt die Honigproduktion bei nasser Witterung. 1 entspricht dem Grundspiel, 0,5 halbiert das Tempo und 0 pausiert die Produktion bei Nässe. Für Zeiten, in denen der Bienenstock nicht geladen war, wird Regen nicht nachträglich berechnet."
+groundwork_config_beehive_sleeping_honey_rate_name: "Honigtempo bei schlafenden Bienen"
+groundwork_config_beehive_sleeping_honey_rate_description: "Bestimmt die Honigproduktion bei Nacht oder nassem Wetter. Auch in regnerischen Nächten gilt der Faktor nur einmal. Bei 0 ruht die Produktion, bei 1 läuft sie mit voller Geschwindigkeit. Für ungeladene Gebiete zählen Tag und Nacht zu gleichen Teilen. Vergangenes Wetter wird nicht geschätzt."
 groundwork_config_beehive_pollination_preview_name: "Bestäubungsbereich anzeigen"
 groundwork_config_beehive_pollination_preview_description: "Beim Anvisieren eines Bienenstocks siehst du seinen Wirkungsbereich auf dem Boden und Markierungen an den ihm zugeordneten Pflanzen und Sammelobjekten. Je höher der Stock steht, desto kleiner ist der angezeigte Bodenbereich. An Hängen variiert seine Ausdehnung je nach Richtung. Liegt der Boden direkt unter dem Stock außerhalb der Wirkungskugel, entfällt die Bodenanzeige. Ist die Bestäubung nicht verfügbar oder pausiert, erscheint der Bereich grau. Bei einer Pause durch Regen oder Nacht werden auch die Zielmarkierungen grau. Welche Objekte tatsächlich bestäubt werden, hängt von ihren Kollisionskörpern und ihrer Zuordnung zum Bienenstock ab."
-groundwork_config_beehive_pollination_radius_name: "Bestäubungsradius"
-groundwork_config_beehive_pollination_radius_description: "Radius in Metern, in dem ein Bienenstock Bestäubungsboni gewährt. 0 deaktiviert die Wachstumsboni von Bienenstöcken für Pflanzen und nachwachsende Sammelobjekte."
-groundwork_config_beehive_pollination_max_plants_name: "Maximale Pflanzenzahl pro Bienenstock"
-groundwork_config_beehive_pollination_max_plants_description: "Höchstzahl an wachsenden Pflanzen und Sammelobjekten in der Nähe, die ein einzelner Bienenstock für die Bestäubung berücksichtigt."
+groundwork_config_enable_pollination_name: "Bestäubung aktivieren"
+groundwork_config_enable_pollination_description: "Jeder Bienenstock kann im Umkreis von 3 m bis zu 24 wachsende Nutzpflanzen oder nachwachsende Sammelpflanzen bestäuben. Die Bestäubung kann Wachstum, Nachwachsen und Honigproduktion beschleunigen."
 groundwork_config_beehive_pollination_plant_grow_speed_factor_name: "Pflanzenwachstum durch Bestäubung"
 groundwork_config_beehive_pollination_plant_grow_speed_factor_description: "Wachstumsfaktor für Pflanzen nahe einem leeren, aktiven Bienenstock. Je mehr Honig der Stock enthält, desto weiter sinkt der Faktor bis auf 1."
 groundwork_config_beehive_pollination_foraging_respawn_speed_factor_name: "Nachwachsen von Sammelobjekten durch Bestäubung"
 groundwork_config_beehive_pollination_foraging_respawn_speed_factor_description: "Geschwindigkeitsfaktor für das Nachwachsen von Sammelobjekten nahe einem leeren, aktiven Bienenstock. Je mehr Honig der Stock enthält, desto weiter sinkt der Faktor bis auf 1."
 groundwork_config_beehive_pollination_honey_speed_bonus_percent_per_target_name: "Honigbonus je Bestäubungsziel in Prozent"
-groundwork_config_beehive_pollination_honey_speed_bonus_percent_per_target_description: "Zusätzliches Produktionstempo für jedes gezählte Bestäubungsziel. Bei einem Wert von 10 steigt das Honigtempo um 10 % je Ziel. Mit 24 Zielen produziert der Stock also 3,4-mal so schnell."
+groundwork_config_beehive_pollination_honey_speed_bonus_percent_per_target_description: "Die Honigproduktion steigt pro Bestäubungsziel um diesen Prozentsatz. Beim Standardwert von 20 % produziert der Stock mit 24 Zielen 5,8-mal so schnell Honig."

@@ -10,12 +10,16 @@ Groundwork reads `cultivation.yml` on the host and generates a default file if i
 
 ```yaml
 - prefab: RaspberryBush
+  plantable: true
+  seedDropChance: 0.01, 0.0025
+  cultivatedGroundOnly: true
   spacing: 2
-- prefab: Pickable_Mushroom
   biomes: [Meadows, BlackForest, Plains]
 ```
 
-Each listed species has planting and Groundwork seed drops enabled by default. Set `plantable: false` to turn both off for that species. Omitted species stay disabled. `spacing` defaults to 1 metre between plant centres, `cultivatedGroundOnly` defaults to true, and omitting `biomes` allows any biome. The generated Lingonberry entry uses `cultivatedGroundOnly: false` and `biomes: [DeepNorth]`.
+The generated file allows planting in Meadows, Black Forest, and Plains for every species except lingonberry. Lingonberries use `biomes: [DeepNorth]` and `cultivatedGroundOnly: false`. Remove the `biomes` field from an entry to allow planting in any biome.
+
+Each listed species has planting and Groundwork seed drops enabled by default. Set `plantable: false` to turn both off for that species. Omitted species stay disabled. If omitted, `spacing` defaults to 1 metre between plant centres and `cultivatedGroundOnly` defaults to true.
 
 ### Seed drops
 
@@ -97,7 +101,9 @@ In `pickables.yml`, a respawn override is in **minutes**. Omitting the time keep
 
 Each hive uses its builder's Farming level for honey capacity. Harvesting honey raises the recorded level if the harvester's level is higher. Harvesters can earn Farming experience at any level. Existing hives keep their saved level as a starting point. Dismantling and rebuilding a hive starts a new record.
 
-Hives with less overhead cover produce honey faster. Nearby pollination targets can also boost honey production. Empty hives give plants the strongest growth bonus, which fades as the hive fills. Rain pauses pollination. Night and rain honey production rates are configurable.
+Hives with less overhead cover produce honey faster. With the server setting `Enable Pollination` on (default), each hive can pollinate up to 24 growing plants or regrowing forage within 3 m. Each assigned target adds 20% to honey production speed by default, reaching 5.8× at 24 targets. Servers can adjust this bonus and the plant growth and forage regrowth multipliers separately. Empty hives give plants the strongest growth bonus, which fades as the hive fills.
+
+Bees sleep at night or in wet weather. Pollination pauses, and `Beehive Sleeping Honey Rate` applies once to honey production. Its default is 0.5, including on rainy nights. Set it to 0 to pause honey production during sleep or 1 to keep full speed. When catching up an unloaded hive, Groundwork estimates half the time at full speed and half at the sleeping rate.
 
 Each player can set `Crop Hover Hint`, `Foraging Hover Hint`, and `Beehive Hover Hint` separately. Choose `Compact` for timers and a short hive production summary, `Detailed` for modifiers and explanations, or `Off` to hide Groundwork's details. Growth, respawn, and honey production continue in every mode. `Beehive Pollination Preview` shows the hive's reach and highlights its assigned plants and forage when you hover. [Hive screenshot](https://i.ibb.co/1tsPyLXh/Screenshot-2026-06-16-020255.png) · [Crop timer screenshot](https://i.ibb.co/zHfv96hg/Screenshot-2026-06-16-020315.png)
 

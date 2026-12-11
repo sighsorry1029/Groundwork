@@ -4,7 +4,7 @@
 
 Groundwork detects Path of Valheiman (PoV) as an optional dependency. It checks the required callback signatures and IL patterns before installing its compatibility hooks. A version number alone neither rejects the adapter nor produces a warning. A failed check still logs the reason, including the callback when applicable, and cancels the installation, removing hooks installed during that attempt.
 
-The cultivation integration was originally checked with PoV **5.1.0**. The Cuttings reward and updated seed list below were also checked against **6.0.14**. Use the same mod combination and versions on the server and clients.
+The cultivation integration was originally checked with PoV **5.1.0** and the Cuttings reward with **6.0.14**. PoV **7.5.3** also supports regrowth bonuses when another player owns the harvested object. Use matching Groundwork and PoV versions on the server and clients.
 
 ## Wild sowing and YAML planting
 
@@ -69,14 +69,16 @@ This enables planting and seed drops for Lingonberry. The default chances are 1%
 - **Mass/grid planting:** With PoV's public stats API, Broad Sowing (`MassPlant`) unlocks up to 25 plants regardless of Farming level. Refunding it returns selection to single planting. Alt + wheel, previews, G grid toggling and Groundwork's key hints remain available; G grid planting itself does not require the ability. PoV's separate mass-plant input, preview and extra placements are suppressed, including while its own key is held. Groundwork's `Mass Planting Enabled` still controls multi-plant placement. Without the stats API, the previous PoV planting handoff is retained. No PoV width/length settings are imported. Without PoV, Groundwork keeps its Farming-level conditions.
 - **Harvesting:** PoV's area-pickup ability handles automatic range harvesting when available. Additional calls from Groundwork's scythe/range harvest or PoV's airborne harvest do not start another area search.
 - **Tools:** PoV's scythe radius and pickaxe terrain-prefab selection run before Groundwork's corresponding changes. Node bonuses remain PoV's calculations.
-- **Growth:** Explicit `plants.yml` grow times are applied before PoV's growth bonus and Groundwork's effects. PoV wild-regrowth bonuses use a separate per-cycle rate combined with Groundwork's required time, rather than backdating the harvest timestamp. PoV's existing owner eligibility remains in place; this does not add remote-owner bonus delivery. Previously backdated timestamps are not migrated.
+- Explicit `plants.yml` grow times are applied before PoV's growth bonus and Groundwork's effects. With PoV 7.5.3, the wild-regrowth multiplier travels with the picker's harvest request. The object owner records it once after a successful pick. The actual harvest time is preserved, and regrowth, fertilizer and hover text use the same cycle. Older PoV releases that grant the bonus only on locally owned targets retain that behavior.
 - **Hives:** Node bonuses and Groundwork effects share production-time and capacity calculations. Winter Hive's biome permission is respected. Builder credit, extra rewards, Hive Chain, Swarm Split and other PoV node behavior remain enabled. Stored honey is preserved when effective capacity decreases.
 - **Replanting and hints:** Quick Replant supplies its actual player to Groundwork's planting-skill snapshot. Bed Watch uses Groundwork's remaining-time calculation; only its duplicate timer is suppressed when Groundwork displays one. Other PoV credit/planter text is retained.
 - **Biome rules:** Explicit administrator restrictions take precedence over PoV's planting unlock for matching `plants.yml` entries. That unlock is not extended to Groundwork's `cultivation.yml` Pickable recipes.
 
 ## Validation scope
 
-The adapter does not introduce new RPC authorization or anti-cheat enforcement. Its placement gate covers the normal player planting path; it does not redefine other mods' direct placement APIs or PoV's reward/RPC acceptance policy.
+For wild regrowth the picker reports their local PoV multiplier. The object owner verifies the sender's character, target, harvest revision and successful pick before applying it. PoV's stats API exposes the local character's tree. The owner cannot independently read another player's tree through that API.
+
+The placement gate covers the normal player planting path. Other mods can supply their own direct placement APIs.
 
 Automated checks use original game/PoV assemblies in an isolated Mono process and cover configuration transitions, duplicate recipe suppression, existing registration retention, PlantEverything handoff and rollback on an incompatible callback. They do not run a Unity scene or a multiplayer server.
 

@@ -14,6 +14,7 @@ internal static class HarvestSkillSync
     internal const int Marker = 0x47574831; // GWH1
     internal const int SeedMarker = 0x47575331; // GWS1, optional suffix on a pick request
     internal const int CuttingsMarker = 0x47574331; // GWC1, actor reported the live PoV node
+    internal const int WildRateMarker = 0x47575231; // GWR1, optional PoV rate for this pick
     private const int ExtensionBytes = 36;
     private const string RevisionKey = "Groundwork_HarvestRevisionV1";
     private const string ReceiptRpc = "Groundwork_HoneyReceiptV1";
@@ -32,7 +33,7 @@ internal static class HarvestSkillSync
         internal readonly Player Actor;
         internal readonly long Sender;
         internal readonly Snapshot Data;
-        private int _pendingSeed;
+        private bool _pickCompleted;
         internal Request(ZNetView view, Player actor, long sender, Snapshot data)
         {
             View = view;
@@ -40,18 +41,17 @@ internal static class HarvestSkillSync
             Actor = actor;
             Sender = sender;
             Data = data;
-            _pendingSeed = data.RequestedSeed;
         }
 
-        internal int TakeSeed()
+        internal bool TryCompletePick()
         {
-            int seed = _pendingSeed;
-            _pendingSeed = 0;
-            return seed;
+            if (_pickCompleted) return false;
+            _pickCompleted = true;
+            return true;
         }
     }
 
-    internal readonly struct Snapshot(long id, long revision, ZDOID actor, float level, int seed, bool fromCuttings)
+    internal readonly struct Snapshot(long id, long revision, ZDOID actor, float level, int seed, bool fromCuttings, float wildRate)
     {
         internal readonly long Id = id;
         internal readonly long Revision = revision;
@@ -59,6 +59,7 @@ internal static class HarvestSkillSync
         internal readonly float Level = level;
         internal readonly int RequestedSeed = seed;
         internal readonly bool FromCuttings = fromCuttings;
+        internal readonly float WildRate = wildRate;
     }
 
     // Missing/foreign extensions retain vanilla behavior. Recognized malformed packets fail closed.
@@ -83,7 +84,12 @@ internal static class HarvestSkillSync
             int tag = vanillaBytes == sizeof(int) && package.Size() >= package.GetPos() + sizeof(int) * 2
                 ? package.ReadInt() : 0;
             int seed = tag == SeedMarker || tag == CuttingsMarker ? package.ReadInt() : 0;
-            data = new Snapshot(id, revision, actor, level, seed, tag == CuttingsMarker);
+            bool fromCuttings = tag == CuttingsMarker;
+            if ((tag == SeedMarker || fromCuttings) && package.Size() >= package.GetPos() + sizeof(int) * 2)
+                tag = package.ReadInt();
+            float wildRate = tag == WildRateMarker ? package.ReadSingle() : 1f;
+            if (!RoutedWildRegrowth.HasBonus(wildRate)) wildRate = 1f;
+            data = new Snapshot(id, revision, actor, level, seed, fromCuttings, wildRate);
             return data.Id > 0 && data.Revision >= 0 && data.Revision < long.MaxValue &&
                    data.Actor != ZDOID.None && ValidLevel(data.Level);
         }
@@ -95,15 +101,17 @@ internal static class HarvestSkillSync
 
     internal static bool ValidLevel(float level) => !float.IsNaN(level) && !float.IsInfinity(level) && level >= 0f && level <= 100f;
 
-    internal static void SendPick(ZNetView view, string method, object[] arguments, Humanoid actor)
+    internal static void SendPick(ZNetView view, string method, object[] arguments, Pickable target, bool wasStanding, Humanoid actor)
     {
         if (actor != null && actor == Player.m_localPlayer)
-            Send(view, method, arguments);
+            SendRequest(view, method, arguments, PathOfValheimanCompatSystem.HarvestRate(target, wasStanding));
         else
             view.InvokeRPC(method, arguments);
     }
 
-    internal static void Send(ZNetView view, string method, object[] arguments)
+    internal static void Send(ZNetView view, string method, object[] arguments) => SendRequest(view, method, arguments, 1f);
+
+    private static void SendRequest(ZNetView view, string method, object[] arguments, float wildRate)
     {
         Player? player = Player.m_localPlayer;
         ZNetView? playerView = player != null ? GameAccess.CharacterView(player) : null;
@@ -121,7 +129,8 @@ internal static class HarvestSkillSync
         long id = ++_nextRequest;
         long revision = view.GetZDO().GetLong(RevisionKey, 0L);
         int seed = method == "RPC_Pick" ? CultivationSeedSystem.RequestedSeed(view) : 0;
-        object[] extended = new object[arguments.Length + (seed == 0 ? 5 : 7)];
+        bool sendRate = RoutedWildRegrowth.HasBonus(wildRate);
+        object[] extended = new object[arguments.Length + (seed == 0 ? 5 : 7) + (sendRate ? 2 : 0)];
         Array.Copy(arguments, extended, arguments.Length);
         extended[arguments.Length] = Marker;
         extended[arguments.Length + 1] = id;
@@ -132,6 +141,11 @@ internal static class HarvestSkillSync
         {
             extended[arguments.Length + 5] = PathOfValheimanCompatSystem.IsPresent ? CuttingsMarker : SeedMarker;
             extended[arguments.Length + 6] = seed;
+        }
+        if (sendRate)
+        {
+            extended[extended.Length - 2] = WildRateMarker;
+            extended[extended.Length - 1] = wildRate;
         }
         if (method == "RPC_Extract")
         {
@@ -203,11 +217,13 @@ internal static class HarvestSkillSync
         Request? request = Match(view, sender);
         if (request != null)
         {
+            if (!request.TryCompletePick()) return;
+            PathOfValheimanCompatSystem.ApplyHarvestRate(pickable, request.Zdo, request.Data.WildRate);
             FarmingSkillSystem.RememberForagingPickerSkill(pickable, request.Data.Level / 100f);
-            CultivationSeedSystem.OnHarvest(pickable, request.TakeSeed(), request.Data.FromCuttings, request.Data.Level);
+            CultivationSeedSystem.OnHarvest(pickable, request.Data.RequestedSeed, request.Data.FromCuttings, request.Data.Level);
         }
-        else
-            AdvanceUntrackedHarvest(view);
+        else if (AdvanceUntrackedHarvest(view) is ZDO zdo)
+            PathOfValheimanCompatSystem.ApplyHarvestRate(pickable, zdo, 1f);
     }
 
     internal static void HoneySucceeded(Beehive hive, long sender, int honey)
@@ -225,11 +241,13 @@ internal static class HarvestSkillSync
             actorView.InvokeRPC(sender, ReceiptRpc, request.Data.Id, honey);
     }
 
-    private static void AdvanceUntrackedHarvest(ZNetView? view)
+    private static ZDO? AdvanceUntrackedHarvest(ZNetView? view)
     {
-        if (view == null || !view.IsValid() || !view.IsOwner()) return;
-        long revision = view.GetZDO().GetLong(RevisionKey, 0L);
-        if (revision < long.MaxValue) view.GetZDO().Set(RevisionKey, revision + 1);
+        if (view == null || !view.IsValid() || !view.IsOwner()) return null;
+        ZDO zdo = view.GetZDO();
+        long revision = zdo.GetLong(RevisionKey, 0L);
+        if (revision < long.MaxValue) zdo.Set(RevisionKey, revision + 1);
+        return zdo;
     }
 
     internal static void Register(Player player)
@@ -288,15 +306,29 @@ internal static class HarvestSkillSync
         internal void Clear() { _pending.Clear(); _order.Clear(); }
     }
 
-    internal static IEnumerable<CodeInstruction> ReplaceSend(IEnumerable<CodeInstruction> instructions, bool pick)
+    internal static IEnumerable<CodeInstruction> ReplaceSend(IEnumerable<CodeInstruction> instructions, bool pick, ILGenerator generator)
     {
+        LocalBuilder? wasStanding = null;
+        if (pick)
+        {
+            // Interact sets m_pickedLocal before sending. Sample PoV's standing predicate on entry.
+            wasStanding = generator.DeclareLocal(typeof(bool));
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
+            yield return new CodeInstruction(OpCodes.Ldarg_1);
+            yield return new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(PathOfValheimanCompatSystem), nameof(PathOfValheimanCompatSystem.WasStanding)));
+            yield return new CodeInstruction(OpCodes.Stloc, wasStanding);
+        }
         int replaced = 0;
         foreach (CodeInstruction instruction in instructions)
         {
             if (instruction.Calls(VanillaSend))
             {
                 if (pick)
-                    yield return new CodeInstruction(OpCodes.Ldarg_1).MoveLabelsFrom(instruction).MoveBlocksFrom(instruction);
+                {
+                    yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(instruction).MoveBlocksFrom(instruction);
+                    yield return new CodeInstruction(OpCodes.Ldloc, wasStanding);
+                    yield return new CodeInstruction(OpCodes.Ldarg_1);
+                }
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = AccessTools.DeclaredMethod(typeof(HarvestSkillSync), pick ? nameof(SendPick) : nameof(Send));
                 replaced++;
@@ -310,13 +342,13 @@ internal static class HarvestSkillSync
 [HarmonyPatch(typeof(Pickable), nameof(Pickable.Interact))]
 internal static class PickableInteractHarvestSnapshotPatch
 {
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => HarvestSkillSync.ReplaceSend(instructions, pick: true);
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) => HarvestSkillSync.ReplaceSend(instructions, true, generator);
 }
 
 [HarmonyPatch(typeof(Beehive), "Extract")]
 internal static class BeehiveExtractHarvestSnapshotPatch
 {
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => HarvestSkillSync.ReplaceSend(instructions, pick: false);
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) => HarvestSkillSync.ReplaceSend(instructions, false, generator);
 }
 
 [HarmonyPatch(typeof(ZNetView), nameof(ZNetView.HandleRoutedRPC))]

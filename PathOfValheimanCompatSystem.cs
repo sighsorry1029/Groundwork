@@ -16,6 +16,7 @@ internal static class PathOfValheimanCompatSystem
 {
     internal const string PluginGuid = "treextr.pathofvalheiman";
     private static readonly int RespawnRateKey = "Groundwork_PoVRespawnRate".GetStableHashCode();
+    private static RoutedWildRegrowth? _routedRegrowth;
     internal static bool IsPresent { get; private set; }
     private static Action<string>? _seedWarning;
     internal static bool IsActive { get; private set; }
@@ -109,8 +110,14 @@ internal static class PathOfValheimanCompatSystem
                 prefix: nameof(BeginAirHarvest), finalizer: nameof(EndAirHarvest));
             Patch(Find("Farming+Plant_GetGrowTime", "Postfix", typeof(void), typeof(Plant), typeof(float).MakeByRefType()),
                 prefix: nameof(ApplyPlantBaseTime));
-            Patch(Find("Farming+Pickable_Interact_Wild", "Postfix", typeof(void), typeof(Pickable), typeof(Humanoid), typeof(bool)),
-                transpiler: nameof(StoreRespawnRateInsteadOfBackdating));
+            MethodInfo wild = Find("Farming+Pickable_Interact_Wild", "Postfix", typeof(void), typeof(Pickable), typeof(Humanoid), typeof(bool));
+            if (assembly.GetType("PassiveTree.Farming+Regrowth") != null)
+            {
+                _routedRegrowth = new RoutedWildRegrowth(wild);
+                Patch(wild, transpiler: nameof(UseHarvestSnapshotForRegrowth));
+            }
+            else
+                Patch(wild, transpiler: nameof(StoreRespawnRateInsteadOfBackdating));
             Patch(Find("CraftFarmer", "Replant", typeof(void), typeof(Pickable), typeof(Player)),
                 prefix: nameof(BeginReplant), finalizer: nameof(EndReplant));
             Patch(Find("CraftFarmer+Plant_Hover", "Postfix", typeof(void), typeof(Plant), typeof(string).MakeByRefType()),
@@ -167,6 +174,7 @@ internal static class PathOfValheimanCompatSystem
     private static void ClearHooks()
     {
         IsActive = false;
+        _routedRegrowth = null;
         ReplantPlayer = null;
         _massPlantAllowed = null;
         _hasPovStat = null;
@@ -401,13 +409,32 @@ internal static class PathOfValheimanCompatSystem
         zdo.Set(RespawnRateKey, ValidRate(multiplier));
     }
 
+    internal static bool WasStanding(Pickable target, Humanoid actor) =>
+        _routedRegrowth != null && actor != null && actor == Player.m_localPlayer && _routedRegrowth.Standing(target);
+
+    internal static float HarvestRate(Pickable target, bool wasStanding) =>
+        wasStanding && _routedRegrowth != null ? _routedRegrowth.HarvestRate(target) : 1f;
+
+    internal static void ApplyHarvestRate(Pickable target, ZDO zdo, float rate)
+    {
+        if (_routedRegrowth == null) return;
+        float current = RoutedWildRegrowth.HasBonus(rate) && _routedRegrowth.Eligible(target) ? rate : 1f;
+        if (zdo.GetFloat(RespawnRateKey, 1f) != current)
+            zdo.Set(RespawnRateKey, current);
+    }
+
+    private static IEnumerable<CodeInstruction> UseHarvestSnapshotForRegrowth(IEnumerable<CodeInstruction> instructions) =>
+        _routedRegrowth!.ReplaceDispatch(instructions);
+
     private static float ValidRate(float rate) => rate > 1f && !float.IsNaN(rate) && !float.IsInfinity(rate) ? rate : 1f;
 
     internal static float RespawnRate(ZDO zdo) => IsActive ? ValidRate(zdo.GetFloat(RespawnRateKey, 1f)) : 1f;
 
-    internal static void ResetRespawnRate(Pickable pickable)
+    internal static void ResetRespawnRate(Pickable pickable, bool picked)
     {
-        if (!IsActive || pickable == null) return;
+        // The routed adapter commits after RPC_Pick succeeds. A repeated SetPicked(true)
+        // for that same cycle must not erase it. SetPicked(false) ends the cycle.
+        if (!IsActive || pickable == null || (picked && _routedRegrowth != null)) return;
         ZNetView view = GameAccess.PickableView(pickable);
         if (view != null && view.IsValid() && view.IsOwner() && view.GetZDO().GetFloat(RespawnRateKey, 1f) != 1f)
             view.GetZDO().Set(RespawnRateKey, 1f);

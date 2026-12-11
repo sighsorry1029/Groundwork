@@ -500,7 +500,7 @@
     <Compile Include="ZenBeehiveCompatSystem.cs" />
     <Compile Include="PlantEverythingCompatSystem.cs" />
     <Compile Include="PathOfValheimanCompatSystem.cs" />
-    <Compile Include="EnvironmentEffectSystem.cs" />
+    <Compile Include="RoutedWildRegrowth.cs" />
     <Compile Include="ScytheHarvestSystem.cs" />
     <Compile Include="ScytheToolCompatSystem.cs" />
     <Compile Include="PickableRespawnHoverSystem.cs" />

@@ -79,14 +79,17 @@ internal static class PathOfValheimanProbe
             // Reproduce startup order: PoV already installed its callback before GW patches that callback.
             povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Plant_GetGrowTime", true)).Patch();
             povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Gathering+Pickable_Interact", true)).Patch();
+            if (pov.GetType("PassiveTree.Farming+Regrowth") != null)
+                povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Pickable_Interact_Wild", true)).Patch();
             assert((bool)Call("TryInstall", harmony, pov, new System.Version(5, 0, 5),
                 (Action<string>)messages.Add, (Action<string>)warnings.Add),
-                "Matching callbacks install through startup path with different version metadata");
+                "Matching callbacks install through startup path with different version metadata: " + string.Join(" | ", warnings));
             assert(Active(), "Actual PoV DLL: complete adapter installs");
             if (pov.GetType("Valheiman.Api.Stats") != null)
             {
                 assert((bool)compat.GetProperty("CanCoordinateSeedDrops", Static).GetValue(null),
                     "Actual Cuttings reward branch accepts the seed handoff: " + string.Join(" | ", warnings));
+                VerifySeedProviders(mod, assert);
                 FieldInfo stats = compat.GetField("_hasPovStat", Static);
                 FieldInfo tunable = compat.GetField("_povTunable", Static);
                 var originalStats = stats.GetValue(null);
@@ -203,6 +206,27 @@ internal static class PathOfValheimanProbe
             assert((float)Call("RespawnRate", zdo) == 2f, "PoV respawn multiplier persists in ZDO");
             Call("StoreRespawnRate", zdo, ZDOVars.s_pickedTime, cycle - 100, 2f);
             assert((float)Call("RespawnRate", zdo) == 2f, "Repeated rate receipt does not accumulate");
+            if (pov.GetType("PassiveTree.Farming+Regrowth") != null)
+            {
+                Call("ApplyHarvestRate", ManagedUnityObject<Pickable>(), zdo, 1f);
+                assert((float)Call("RespawnRate", zdo) == 1f && zdo.GetLong(ZDOVars.s_pickedTime) == cycle,
+                    "A new ordinary harvest clears a saved previous bonus without moving the timestamp");
+                MethodInfo wild = Pov("Farming+Pickable_Interact_Wild", "Postfix");
+                var original = PatchProcessor.GetOriginalInstructions(wild);
+                var active = PatchProcessor.GetCurrentInstructions(wild);
+                Type regrowth = pov.GetType("PassiveTree.Farming+Regrowth", true);
+                assert(!active.Any(c => c.operand is MethodInfo m && m.DeclaringType == regrowth),
+                    "Local and remote picks both use the harvest request as the only bonus delivery path");
+                var withNop = new[] { new CodeInstruction(OpCodes.Nop) }.Concat(original);
+                ((IEnumerable<CodeInstruction>)Call("UseHarvestSnapshotForRegrowth", withNop)).ToList();
+                var reversed = PatchProcessor.GetOriginalInstructions(wild);
+                int crop = reversed.FindIndex(c => c.operand is MethodInfo m && m.Name == "IsCrop");
+                reversed[crop + 1].opcode = OpCodes.Brtrue_S;
+                bool rejected = false;
+                try { ((IEnumerable<CodeInstruction>)Call("UseHarvestSnapshotForRegrowth", reversed)).ToList(); }
+                catch (InvalidOperationException) { rejected = true; }
+                assert(rejected, "Reject an inverted crop exclusion even when every PoV method call still matches");
+            }
 
             // Replant scope must restore both nested and exceptional exits via its finalizer.
             var player = (Player)FormatterServices.GetUninitializedObject(typeof(Player));
@@ -294,6 +318,24 @@ internal static class PathOfValheimanProbe
     private static PieceTable _wildTable;
     private static Piece _povPiece;
     private static int _menuRefreshes;
+
+    private static void VerifySeedProviders(Assembly mod, Action<bool, string> assert)
+    {
+        Type cultivation = mod.GetType("Groundwork.CultivationSystem", true);
+        object[] files = { "[]", "[]", cultivation.GetMethod("DefaultTemplate", Static).Invoke(null, null), null, null };
+        var parse = mod.GetType("Groundwork.GrowthOverrideSystem", true).GetMethod("TryParseAndNormalizeFiles", Static);
+        assert((bool)parse.Invoke(null, files), "Parse shipped cultivation recipes with PoV active");
+        var entries = (IList)AccessTools.Property(files[3].GetType(), "Cultivation").GetValue(files[3]);
+        assert(entries.Count > 0, "Shipped cultivation recipes are present");
+        var provider = mod.GetType("Groundwork.PlantationsSeedCompat", true).GetMethod("PlantingSeed", Static);
+        foreach (object entry in entries)
+        {
+            string plant = (string)entry.GetType().GetProperty("Prefab").GetValue(entry);
+            object drop = entry.GetType().GetProperty("SeedDrop", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(entry);
+            string seed = (string)drop.GetType().GetField("Item", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(drop);
+            assert((string)provider.Invoke(null, new object[] { plant, seed }) == seed, plant + " accepts its harvest seed for planting");
+        }
+    }
 
     private static T ManagedUnityObject<T>() where T : UnityEngine.Object
     {

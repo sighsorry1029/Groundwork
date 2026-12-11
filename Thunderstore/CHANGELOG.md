@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.4
+
+### Path of Valheiman
+
+- Restored Cuttings seed drops and Groundwork's Cultivator recipes with Path of Valheiman 7.5.3. Update Groundwork on the host or dedicated server and all clients.
+- Wild forage now receives the picker's regrowth bonus once per successful harvest, even when another player owns the object. Duplicate or delayed requests cannot apply the bonus again.
+
+### Beehives
+
+- Bees pause pollination at night and in wet weather. A single `Beehive Sleeping Honey Rate` replaces the separate night and rain settings. The default is 50% honey production, even on rainy nights. Hover over a hive to see the sleep multiplier.
+- Each hive can pollinate up to 24 targets within 3 m. Use the new server setting `Enable Pollination` to turn pollination off if you previously set the radius or target limit to zero.
+- The default honey production bonus per pollinated target increased from 10% to 20%. Existing configured values still apply.
+
+### Planting configuration
+
+- New `cultivation.yml` files show all planting and seed drop settings for each species. The default planting biomes are Meadows, Black Forest and Plains, except for lingonberries, which require the Deep North. Existing files keep their rules. Omit `biomes` to allow planting anywhere.
+- Moved the explanation of planting and growth biome differences to the top of `plants.reference.yml`. To change only growth time, copy just the prefab line into `plants.yml`.
+
 ## 1.2.3
 
 - Reduced the default grid and mass planting spacing for Magecaps from 1.6 m to 1 m so their rows line up with Jotun Puffs. Your `Mass Plant Spacing Factor` still applies. Other plants keep their existing spacing.

@@ -1188,6 +1188,9 @@ internal static class FarmingSkillSystem
         long nowTicks)
     {
         float bonusWork = Math.Max(0f, storedBonusWork);
+        // A saved pollination rate must not generate new work while the server has pollination off.
+        // Recorded work includes fertilizer and still counts toward this growth cycle.
+        if (!GroundworkToolsDomain.PollinationEnabled) return bonusWork;
         long segmentStartTicks = lastTicks;
         long loadedSinceTicks = BeehivePollinationSystem.GetLoadedSinceTicks(target);
         bool crossedLoadBoundary = loadedSinceTicks > segmentStartTicks;
@@ -1349,7 +1352,7 @@ internal static class PickableSetPickedForagingSkillPatch
 {
     private static void Postfix(Pickable __instance, bool picked)
     {
-        PathOfValheimanCompatSystem.ResetRespawnRate(__instance);
+        PathOfValheimanCompatSystem.ResetRespawnRate(__instance, picked);
         PickableRespawnHoverSystem.RefreshHoverProxy(__instance);
         FarmingSkillSystem.ResetForagingDynamicProgress(__instance, picked);
     }

@@ -84,17 +84,11 @@ internal static class GroundworkToolsDomain
     internal static float BeehiveCoverMaxSpeedMultiplier =>
         Mathf.Max(1f, Farming.BeehiveCoverMaxSpeedMultiplier?.Value ?? 1f);
 
-    internal static float BeehiveNightHoneyRate =>
-        Mathf.Clamp(Farming.BeehiveNightHoneyRate?.Value ?? 1f, 0f, 1f);
+    internal static float BeehiveSleepingHoneyRate =>
+        Mathf.Clamp01(Farming.BeehiveSleepingHoneyRate?.Value ?? 0.5f);
 
-    internal static float BeehiveRainHoneyRate =>
-        Mathf.Clamp(Farming.BeehiveRainHoneyRate?.Value ?? 1f, 0f, 1f);
-
-    internal static float BeehivePollinationRadius =>
-        Mathf.Max(0f, Farming.BeehivePollinationRadius?.Value ?? 0f);
-
-    internal static int BeehivePollinationMaxPlants =>
-        Mathf.Max(0, Farming.BeehivePollinationMaxPlants?.Value ?? 0);
+    internal static bool PollinationEnabled =>
+        Farming.EnablePollination?.Value == GroundworkPlugin.Toggle.On;
 
     internal static bool BeehivePollinationPreviewEnabled =>
         Farming.BeehivePollinationPreview?.Value == GroundworkPlugin.Toggle.On;
@@ -115,8 +109,7 @@ internal static class GroundworkToolsDomain
         PlantGrowSpeedFactor > 0;
 
     internal static bool BeehivePollinationFeatureEnabled =>
-        BeehivePollinationRadius > 0f &&
-        BeehivePollinationMaxPlants > 0 &&
+        PollinationEnabled &&
         (BeehivePollinationPlantGrowSpeedFactor > 1.001f ||
          BeehivePollinationForagingRespawnSpeedFactor > 1.001f ||
          BeehivePollinationHoneySpeedBonusPercentPerTarget > 0.001f);

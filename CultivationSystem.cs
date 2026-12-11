@@ -880,8 +880,12 @@ internal static class CultivationSystem
         [
             "# Edit on the server (single-player: edit locally).\n" +
             "# Each planting costs one matching seed or spore and starts empty. See Return Planted Forage Seed in the server config.\n" +
-            "# Omit plantable to enable planting and seed drops. Set it to false to turn both off.\n" +
-            $"# Optional seedDropChance: {DefaultChances} (wild, planted; before the Farming multiplier).\n" +
+            "# Set plantable to false to disable both planting and seed drops for that species.\n" +
+            "# seedDropChance lists wild and player-planted harvest chances, before the Farming multiplier.\n" +
+            "# Set cultivatedGroundOnly to true to require cultivated soil at planting.\n" +
+            "# spacing is the centre-to-centre distance in metres for grid and mass planting.\n" +
+            "# biomes lists the allowed planting locations. Omit this field to allow any biome.\n" +
+            "# For Expand World Data, [Mistlands] includes biomes with Mistlands nature. Use a custom name for an independent biome.\n" +
             "# Respawn times and Farming settings: pickables.yml."
         ];
 
@@ -889,13 +893,11 @@ internal static class CultivationSystem
         {
             bool deepNorth = recipe.Plant == "LingonberryBush";
             string entry = $"- prefab: {recipe.Plant}\n" +
-                           $"  spacing: {recipe.Spacing}";
-            if (deepNorth) entry += "\n  cultivatedGroundOnly: false\n  biomes: [DeepNorth]";
-            if (recipe.Plant == "RaspberryBush")
-                entry += "\n  # spacing defaults to 1 metre between plant centers; grid and mass planting use the same distance.\n" +
-                         "  # biomes: [Meadows, BlackForest, Plains] # Omit for unrestricted planting.\n" +
-                         "  # biomes: [Mistlands] # Also allows EWD biomes with Mistlands nature.\n" +
-                         "  # biomes: [MyIndependentBiome] # Independent EWD biome without a nature/terrain alias.";
+                           "  plantable: true\n" +
+                           $"  seedDropChance: {DefaultChances}\n" +
+                           $"  cultivatedGroundOnly: {(deepNorth ? "false" : "true")}\n" +
+                           $"  spacing: {recipe.Spacing}\n" +
+                           (deepNorth ? "  biomes: [DeepNorth]" : "  biomes: [Meadows, BlackForest, Plains]");
             if (recipe.Plant == "Pickable_Mushroom_blue")
                 entry = "# Optional blue mushroom (not normally available as a vanilla resource; no generated cut remnant):\n# " +
                         entry.Replace("\n", "\n# ");

@@ -28,7 +28,7 @@ namespace Groundwork;
 public class GroundworkPlugin : BaseUnityPlugin
 {
     internal const string ModName = "Groundwork";
-    internal const string ModVersion = "1.2.3";
+    internal const string ModVersion = "1.2.4";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private const string JewelcraftingGuid = "org.bepinex.plugins.jewelcrafting";
@@ -469,11 +469,9 @@ public class GroundworkPlugin : BaseUnityPlugin
         internal ConfigEntry<int> BeehiveCapacityFarmingLevelsPerBonusHoney = null!;
         internal ConfigEntry<float> BeehiveFarmingSkillGainPerHoney = null!;
         internal ConfigEntry<float> BeehiveCoverMaxSpeedMultiplier = null!;
-        internal ConfigEntry<float> BeehiveNightHoneyRate = null!;
-        internal ConfigEntry<float> BeehiveRainHoneyRate = null!;
-        internal ConfigEntry<float> BeehivePollinationRadius = null!;
-        internal ConfigEntry<int> BeehivePollinationMaxPlants = null!;
+        internal ConfigEntry<float> BeehiveSleepingHoneyRate = null!;
         internal ConfigEntry<Toggle> BeehivePollinationPreview = null!;
+        internal ConfigEntry<Toggle> EnablePollination = null!;
         internal ConfigEntry<float> BeehivePollinationPlantGrowSpeedFactor = null!;
         internal ConfigEntry<float> BeehivePollinationForagingRespawnSpeedFactor = null!;
         internal ConfigEntry<float> BeehivePollinationHoneySpeedBonusPercentPerTarget = null!;
@@ -507,14 +505,12 @@ public class GroundworkPlugin : BaseUnityPlugin
             BeehiveCapacityFarmingLevelsPerBonusHoney = plugin.config(beehivesGroup, "Beehive Capacity Farming Levels Per Bonus Honey", 20, new AcceptableValueRange<int>(0, 100), synchronizedSetting: true);
             BeehiveFarmingSkillGainPerHoney = plugin.config(beehivesGroup, "Beehive Farming Skill Gain Per Honey", 0.25f, new AcceptableValueRange<float>(0f, 5f), synchronizedSetting: true);
             BeehiveCoverMaxSpeedMultiplier = plugin.config(beehivesGroup, "Beehive Cover Max Speed Multiplier", 3f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
-            BeehiveNightHoneyRate = plugin.config(beehivesGroup, "Beehive Night Honey Rate", 0.5f, new AcceptableValueRange<float>(0f, 1f), synchronizedSetting: true);
-            BeehiveRainHoneyRate = plugin.config(beehivesGroup, "Beehive Rain Honey Rate", 0.5f, new AcceptableValueRange<float>(0f, 1f), synchronizedSetting: true);
+            BeehiveSleepingHoneyRate = plugin.config(beehivesGroup, "Beehive Sleeping Honey Rate", 0.5f, new AcceptableValueRange<float>(0f, 1f), synchronizedSetting: true);
             BeehivePollinationPreview = plugin.config(pollinationGroup, "Beehive Pollination Preview", Toggle.On, synchronizedSetting: false);
-            BeehivePollinationRadius = plugin.config(pollinationGroup, "Beehive Pollination Radius", 3f, new AcceptableValueRange<float>(0f, 20f), synchronizedSetting: true);
-            BeehivePollinationMaxPlants = plugin.config(pollinationGroup, "Beehive Pollination Max Plants", 24, new AcceptableValueRange<int>(0, 100), synchronizedSetting: true);
+            EnablePollination = plugin.config(pollinationGroup, "Enable Pollination", Toggle.On, synchronizedSetting: true);
             BeehivePollinationPlantGrowSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Plant Grow Speed Factor", 2f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
             BeehivePollinationForagingRespawnSpeedFactor = plugin.config(pollinationGroup, "Beehive Pollination Foraging Respawn Speed Factor", 4f, new AcceptableValueRange<float>(1f, 10f), synchronizedSetting: true);
-            BeehivePollinationHoneySpeedBonusPercentPerTarget = plugin.config(pollinationGroup, "Beehive Pollination Honey Speed Bonus Percent Per Target", 10f, new AcceptableValueRange<float>(0f, 100f), synchronizedSetting: true);
+            BeehivePollinationHoneySpeedBonusPercentPerTarget = plugin.config(pollinationGroup, "Beehive Pollination Honey Speed Bonus Percent Per Target", 20f, new AcceptableValueRange<float>(0f, 100f), synchronizedSetting: true);
         }
     }
 

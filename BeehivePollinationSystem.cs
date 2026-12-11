@@ -11,6 +11,8 @@ internal static class BeehivePollinationSystem
     private const string TendedFarmingLevelKey = "Groundwork_BeehiveTendedFarmingLevel";
     private const string ProductThresholdKey = "Groundwork_BeehiveProductThresholdV1";
     private const float ProductThresholdEpsilon = 0.001f;
+    private const float PollinationRadius = 3f;
+    private const int MaxPollinationTargets = 24;
     private const float PollinationCacheLifetimeSeconds = 3f;
     private const float PollinationCachePruneIntervalSeconds = 30f;
     private const float PollinationCacheMaxIdleSeconds = 60f;
@@ -63,7 +65,6 @@ internal static class BeehivePollinationSystem
     private static Beehive? PollinationRangePreviewHive;
     private static Beehive? PollinationTargetPreviewHive;
     private static Beehive? PollinationPreviewStatusHive;
-    private static float PollinationRangePreviewRadius = -1f;
     private static float _nextPollinationRangePreviewRefreshAt;
     private static float _nextPollinationTargetPreviewRefreshAt;
     private static float _nextPollinationPreviewStatusRefreshAt;
@@ -97,17 +98,8 @@ internal static class BeehivePollinationSystem
         internal readonly HashSet<Plant> Plants = [];
         internal readonly HashSet<Pickable> Pickables = [];
         internal float RefreshedAt = -PollinationCacheMaxIdleSeconds;
-        internal int MaxCount;
-        internal float Radius;
 
         internal int Count => Plants.Count + Pickables.Count;
-
-        internal bool IsFresh(float now, int maxCount, float radius)
-        {
-            return now - RefreshedAt <= PollinationCacheLifetimeSeconds &&
-                   MaxCount == maxCount &&
-                   Mathf.Approximately(Radius, radius);
-        }
 
         internal void Clear()
         {
@@ -120,21 +112,18 @@ internal static class BeehivePollinationSystem
     {
         internal Beehive? AssignedHive;
         internal float RefreshedAt = -PollinationCacheMaxIdleSeconds;
-        internal float Radius;
         internal Vector3 TargetPosition;
 
-        internal bool IsFresh(float now, float radius, Vector3 targetPosition)
+        internal bool IsFresh(float now, Vector3 targetPosition)
         {
             return now - RefreshedAt <= PollinationCacheLifetimeSeconds &&
-                   Mathf.Approximately(Radius, radius) &&
                    (TargetPosition - targetPosition).sqrMagnitude <= AssignmentCachePositionEpsilonSqr;
         }
 
-        internal void Set(Beehive? assignedHive, float now, float radius, Vector3 targetPosition)
+        internal void Set(Beehive? assignedHive, float now, Vector3 targetPosition)
         {
             AssignedHive = assignedHive;
             RefreshedAt = now;
-            Radius = radius;
             TargetPosition = targetPosition;
         }
     }
@@ -183,9 +172,7 @@ internal static class BeehivePollinationSystem
               hoverObject.GetComponentInParent<Beehive>() ??
               hoverObject.GetComponentInChildren<Beehive>()
             : null;
-        int maxCount = GroundworkToolsDomain.BeehivePollinationMaxPlants;
-        float radius = GroundworkToolsDomain.BeehivePollinationRadius;
-        if (beehive == null || !IsValid(beehive) || maxCount <= 0 || radius <= 0f)
+        if (beehive == null || !IsValid(beehive))
         {
             ClearHoverPreview();
             return;
@@ -193,11 +180,11 @@ internal static class BeehivePollinationSystem
 
         RefreshPollinationPreviewStatus(beehive);
 
-        UpdatePollinationRangePreview(beehive, radius, _pollinationPreviewCurrentlyActive);
+        UpdatePollinationRangePreview(beehive, _pollinationPreviewCurrentlyActive);
 
         if (_pollinationPreviewStructurallyActive)
         {
-            UpdatePollinationTargetPreview(beehive, maxCount, radius, _pollinationPreviewCurrentlyActive);
+            UpdatePollinationTargetPreview(beehive, _pollinationPreviewCurrentlyActive);
             return;
         }
 
@@ -250,7 +237,7 @@ internal static class BeehivePollinationSystem
         PollinationTargetPreviewColors.Clear();
     }
 
-    private static void UpdatePollinationRangePreview(Beehive beehive, float radius, bool active)
+    private static void UpdatePollinationRangePreview(Beehive beehive, bool active)
     {
         LineRenderer? line = EnsurePollinationRangePreviewLine();
         if (line == null || PollinationRangePreviewObject == null)
@@ -263,12 +250,9 @@ internal static class BeehivePollinationSystem
         line.endColor = color;
 
         Vector3 center = beehive.transform.position;
-        bool changed = PollinationRangePreviewHive != beehive ||
-                       !Mathf.Approximately(PollinationRangePreviewRadius, radius);
-        if (changed)
+        if (PollinationRangePreviewHive != beehive)
         {
             PollinationRangePreviewHive = beehive;
-            PollinationRangePreviewRadius = radius;
             _nextPollinationRangePreviewRefreshAt = 0f;
             _pollinationRangePreviewHasGeometry = false;
         }
@@ -277,7 +261,7 @@ internal static class BeehivePollinationSystem
         if (now >= _nextPollinationRangePreviewRefreshAt)
         {
             _nextPollinationRangePreviewRefreshAt = now + PollinationRangePreviewRefreshSeconds;
-            if (TryBuildPollinationRangePreview(center, radius))
+            if (TryBuildPollinationRangePreview(center, PollinationRadius))
             {
                 line.SetPositions(PollinationRangePreviewPositions);
                 _pollinationRangePreviewHasGeometry = true;
@@ -481,14 +465,10 @@ internal static class BeehivePollinationSystem
         PollinationPreviewStatusHive = beehive;
         _nextPollinationPreviewStatusRefreshAt = now + PollinationPreviewRefreshSeconds;
         _pollinationPreviewStructurallyActive = CanHivePollinate(beehive, respectCurrentEnvironment: false);
-        _pollinationPreviewCurrentlyActive = _pollinationPreviewStructurallyActive && IsLoadedPollinationEnvironmentActive();
+        _pollinationPreviewCurrentlyActive = _pollinationPreviewStructurallyActive && !AreBeesSleeping();
     }
 
-    private static void UpdatePollinationTargetPreview(
-        Beehive beehive,
-        int maxCount,
-        float radius,
-        bool active)
+    private static void UpdatePollinationTargetPreview(Beehive beehive, bool active)
     {
         bool changed = PollinationTargetPreviewHive != beehive || _pollinationTargetPreviewActive != active;
         if (changed)
@@ -505,7 +485,7 @@ internal static class BeehivePollinationSystem
         }
 
         _nextPollinationTargetPreviewRefreshAt = now + PollinationPreviewRefreshSeconds;
-        PollinationCache? cache = GetPollinationCache(beehive, maxCount, radius);
+        PollinationCache? cache = GetPollinationCache(beehive);
         MeshRenderer? renderer = EnsurePollinationTargetPreviewRenderer();
         if (cache == null || renderer == null || PollinationTargetPreviewObject == null || PollinationTargetPreviewMesh == null)
         {
@@ -650,7 +630,6 @@ internal static class BeehivePollinationSystem
         }
 
         PollinationRangePreviewHive = null;
-        PollinationRangePreviewRadius = -1f;
         _nextPollinationRangePreviewRefreshAt = 0f;
         _pollinationRangePreviewHasGeometry = false;
     }
@@ -709,10 +688,12 @@ internal static class BeehivePollinationSystem
                     FormatMultiplier(summary.HoneyMultiplier))));
         }
 
-        AppendCurrentHoneyRateLine(
-            ref hoverText,
-            GetNightProductionMultiplier(unloadedCatchup: false),
-            EnvironmentEffectSystem.GetBeehiveRainHoneyRate(unloadedCatchup: false));
+        if (AreBeesSleeping())
+        {
+            AppendLine(ref hoverText, Colorize(GroundworkLocalization.Format(
+                "groundwork_beehive_sleeping_rate", "Sleep multiplier {0}",
+                FormatMultiplier(GroundworkToolsDomain.BeehiveSleepingHoneyRate))));
+        }
 
         string nextHoney = FormatNextHoney(beehive, honeyLevel, maxHoney, out float honeyRateMultiplier);
         string nextHoneyLine = honeyRateMultiplier > 0.001f
@@ -885,9 +866,11 @@ internal static class BeehivePollinationSystem
             return 1f;
         }
 
+        float multiplier = GetSleepingHoneyMultiplier(unloadedCatchup);
+        if (multiplier <= 0f) return 0f;
+
         bool biomeAllowed = !evaluateProductionState || IsBiomeAllowed(beehive);
         canProcessProduction = evaluateProductionState && biomeAllowed && beehive.m_maxCover <= 0f;
-        float multiplier = 1f;
         if (TryGetCoverPercentage(beehive, out float coverPercentage))
         {
             canProcessProduction = evaluateProductionState &&
@@ -901,8 +884,6 @@ internal static class BeehivePollinationSystem
             beehive,
             respectCurrentEnvironment: !unloadedCatchup).HoneyMultiplier;
         multiplier *= unloadedCatchup ? ApplyUnloadedCatchupEffectiveness(pollinationMultiplier) : pollinationMultiplier;
-        multiplier *= GetNightProductionMultiplier(unloadedCatchup);
-        multiplier *= EnvironmentEffectSystem.GetBeehiveRainHoneyRate(unloadedCatchup);
         multiplier *= PathOfValheimanCompatSystem.HiveSpeedMultiplier(beehive);
         return Mathf.Max(0f, multiplier);
     }
@@ -978,15 +959,13 @@ internal static class BeehivePollinationSystem
 
     internal static bool IsPlantGrowthBonusConfigured()
     {
-        return GroundworkToolsDomain.BeehivePollinationRadius > 0f &&
-               GroundworkToolsDomain.BeehivePollinationMaxPlants > 0 &&
+        return GroundworkToolsDomain.PollinationEnabled &&
                GroundworkToolsDomain.BeehivePollinationPlantGrowSpeedFactor > 1.001f;
     }
 
     internal static bool IsForagingRespawnBonusConfigured()
     {
-        return GroundworkToolsDomain.BeehivePollinationRadius > 0f &&
-               GroundworkToolsDomain.BeehivePollinationMaxPlants > 0 &&
+        return GroundworkToolsDomain.PollinationEnabled &&
                GroundworkToolsDomain.BeehivePollinationForagingRespawnSpeedFactor > 1.001f;
     }
 
@@ -1012,7 +991,7 @@ internal static class BeehivePollinationSystem
 
     internal static float GetPlantGrowthMultiplierForHover(Plant plant)
     {
-        return plant != null && IsLoadedPollinationEnvironmentActive()
+        return plant != null && !AreBeesSleeping()
             ? GetStructuralPlantGrowthMultiplierForTarget(plant)
             : 1f;
     }
@@ -1020,7 +999,7 @@ internal static class BeehivePollinationSystem
     internal static float GetForagingRespawnMultiplierForHover(Pickable pickable)
     {
         return pickable != null &&
-               IsLoadedPollinationEnvironmentActive() &&
+               !AreBeesSleeping() &&
                FarmingSkillSystem.IsForagingTarget(pickable)
             ? GetStructuralForagingRespawnMultiplierForTarget(pickable)
             : 1f;
@@ -1045,11 +1024,6 @@ internal static class BeehivePollinationSystem
             return GroundworkLocalization.Text("groundwork_beehive_status_blocked", "blocked");
         }
 
-        if (EnvironmentEffectSystem.IsLoadedBeehiveProductionPausedByWetEnvironment())
-        {
-            return GroundworkLocalization.Text("groundwork_beehive_status_paused_by_rain", "paused by rain");
-        }
-
         ZDO? zdo = GetZdo(beehive);
         if (zdo == null)
         {
@@ -1059,7 +1033,7 @@ internal static class BeehivePollinationSystem
         float multiplier = GetProductionSpeedMultiplier(beehive);
         if (multiplier <= 0.001f)
         {
-            return GroundworkLocalization.Text("groundwork_beehive_status_paused_by_night", "paused by night");
+            return GroundworkLocalization.Text("groundwork_beehive_status_paused", "paused");
         }
 
         honeyRateMultiplier = multiplier;
@@ -1077,35 +1051,25 @@ internal static class BeehivePollinationSystem
     // Pollination assignment and cache refresh.
     private static PollinationSummary GetPollinationSummary(Beehive beehive, bool respectCurrentEnvironment = true)
     {
-        int maxCount = GroundworkToolsDomain.BeehivePollinationMaxPlants;
-        float radius = GroundworkToolsDomain.BeehivePollinationRadius;
-        if (beehive == null ||
-            maxCount <= 0 ||
-            radius <= 0f)
+        if (beehive == null || !GroundworkToolsDomain.PollinationEnabled)
         {
             return new PollinationSummary(0, 0, 1f);
         }
 
         if (!CanHivePollinate(beehive, respectCurrentEnvironment))
         {
-            return new PollinationSummary(0, maxCount, 1f);
+            return new PollinationSummary(0, MaxPollinationTargets, 1f);
         }
 
-        PollinationCache? cache = GetPollinationCache(
-            beehive,
-            maxCount,
-            radius);
+        PollinationCache? cache = GetPollinationCache(beehive);
         int count = cache?.Count ?? 0;
         float honeyMultiplier = 1f + count * GroundworkToolsDomain.BeehivePollinationHoneySpeedBonusPercentPerTarget / 100f;
-        return new PollinationSummary(count, maxCount, honeyMultiplier);
+        return new PollinationSummary(count, MaxPollinationTargets, honeyMultiplier);
     }
 
-    private static PollinationCache? GetPollinationCache(
-        Beehive beehive,
-        int maxCount,
-        float radius)
+    private static PollinationCache? GetPollinationCache(Beehive beehive)
     {
-        if (beehive == null || maxCount <= 0 || radius <= 0f)
+        if (beehive == null)
         {
             return null;
         }
@@ -1118,14 +1082,9 @@ internal static class BeehivePollinationSystem
             PollinationCaches[beehive] = cache;
         }
 
-        if (!cache.IsFresh(now, maxCount, radius))
+        if (now - cache.RefreshedAt > PollinationCacheLifetimeSeconds)
         {
-            RefreshPollinationCache(
-                beehive,
-                cache,
-                maxCount,
-                radius,
-                now);
+            RefreshPollinationCache(beehive, cache, now);
         }
 
         return cache;
@@ -1134,18 +1093,14 @@ internal static class BeehivePollinationSystem
     private static void RefreshPollinationCache(
         Beehive beehive,
         PollinationCache cache,
-        int maxCount,
-        float radius,
         float now)
     {
         cache.Clear();
         cache.RefreshedAt = now;
-        cache.MaxCount = maxCount;
-        cache.Radius = radius;
 
         int hitCount = OverlapSphereWithExpandableBuffer(
             beehive.transform.position,
-            radius,
+            PollinationRadius,
             ref PollinationHits,
             ref _reportedPollinationSearchSaturation,
             "beehive target");
@@ -1168,7 +1123,7 @@ internal static class BeehivePollinationSystem
                 {
                     if (SeenPlants.Add(plant) &&
                         IsGrowingTarget(plant) &&
-                        IsAssignedToHive(plant, beehive, radius))
+                        FindAssignedHive(plant) == beehive)
                     {
                         AddPollinationCandidate(plant, null, plant.transform.position, beehive.transform.position, plant.GetInstanceID());
                     }
@@ -1180,7 +1135,7 @@ internal static class BeehivePollinationSystem
                 if (pickable != null &&
                     SeenPickables.Add(pickable) &&
                     IsGrowingTarget(pickable) &&
-                    IsAssignedToHive(pickable, beehive, radius))
+                    FindAssignedHive(pickable) == beehive)
                 {
                     AddPollinationCandidate(null, pickable, pickable.transform.position, beehive.transform.position, pickable.GetInstanceID());
                 }
@@ -1197,7 +1152,7 @@ internal static class BeehivePollinationSystem
                     right.InstanceId);
             });
 
-            for (int i = 0; i < PollinationCandidates.Count && i < maxCount; i++)
+            for (int i = 0; i < PollinationCandidates.Count && i < MaxPollinationTargets; i++)
             {
                 PollinationTargetCandidate candidate = PollinationCandidates[i];
                 if (candidate.Plant != null)
@@ -1227,15 +1182,13 @@ internal static class BeehivePollinationSystem
             return 1f;
         }
 
-        float radius = GroundworkToolsDomain.BeehivePollinationRadius;
-        int maxCount = GroundworkToolsDomain.BeehivePollinationMaxPlants;
-        Beehive? hive = FindAssignedHive(plant, radius);
-        if (hive == null || maxCount <= 0)
+        Beehive? hive = FindAssignedHive(plant);
+        if (hive == null)
         {
             return 1f;
         }
 
-        PollinationCache? cache = GetPollinationCache(hive, maxCount, radius);
+        PollinationCache? cache = GetPollinationCache(hive);
         return cache != null && cache.Plants.Contains(plant)
             ? GetHivePlantGrowthMultiplier(hive)
             : 1f;
@@ -1250,26 +1203,16 @@ internal static class BeehivePollinationSystem
             return 1f;
         }
 
-        float radius = GroundworkToolsDomain.BeehivePollinationRadius;
-        int maxCount = GroundworkToolsDomain.BeehivePollinationMaxPlants;
-        Beehive? hive = FindAssignedHive(pickable, radius);
-        if (hive == null || maxCount <= 0)
+        Beehive? hive = FindAssignedHive(pickable);
+        if (hive == null)
         {
             return 1f;
         }
 
-        PollinationCache? cache = GetPollinationCache(hive, maxCount, radius);
+        PollinationCache? cache = GetPollinationCache(hive);
         return cache != null && cache.Pickables.Contains(pickable)
             ? GetHiveForagingRespawnMultiplier(hive)
             : 1f;
-    }
-
-    private static bool IsAssignedToHive(
-        Component target,
-        Beehive candidate,
-        float radius)
-    {
-        return FindAssignedHive(target, radius) == candidate;
     }
 
     private static void AddPollinationCandidate(Plant? plant, Pickable? pickable, Vector3 targetPosition, Vector3 hivePosition, int instanceId)
@@ -1282,11 +1225,9 @@ internal static class BeehivePollinationSystem
             instanceId));
     }
 
-    private static Beehive? FindAssignedHive(
-        Component target,
-        float radius)
+    private static Beehive? FindAssignedHive(Component target)
     {
-        if (target == null || radius <= 0f)
+        if (target == null)
         {
             return null;
         }
@@ -1300,7 +1241,7 @@ internal static class BeehivePollinationSystem
             AssignmentCaches[target] = cache;
         }
 
-        if (cache.IsFresh(now, radius, targetPosition))
+        if (cache.IsFresh(now, targetPosition))
         {
             if (cache.AssignedHive == null ||
                 CanHivePollinate(cache.AssignedHive, respectCurrentEnvironment: false))
@@ -1309,23 +1250,16 @@ internal static class BeehivePollinationSystem
             }
         }
 
-        Beehive? assignedHive = FindAssignedHiveUncached(targetPosition, radius);
-        cache.Set(assignedHive, now, radius, targetPosition);
+        Beehive? assignedHive = FindAssignedHiveUncached(targetPosition);
+        cache.Set(assignedHive, now, targetPosition);
         return assignedHive;
     }
 
-    private static Beehive? FindAssignedHiveUncached(
-        Vector3 targetPosition,
-        float radius)
+    private static Beehive? FindAssignedHiveUncached(Vector3 targetPosition)
     {
-        if (radius <= 0f)
-        {
-            return null;
-        }
-
         int hitCount = OverlapSphereWithExpandableBuffer(
             targetPosition,
-            radius,
+            PollinationRadius,
             ref AssignmentHits,
             ref _reportedAssignmentSearchSaturation,
             "target assignment");
@@ -1496,14 +1430,7 @@ internal static class BeehivePollinationSystem
 
     private static float GetLoadedPollinationMultiplier(float structuralMultiplier)
     {
-        return IsLoadedPollinationEnvironmentActive()
-            ? Mathf.Max(1f, structuralMultiplier)
-            : 1f;
-    }
-
-    private static bool IsLoadedPollinationEnvironmentActive()
-    {
-        return !IsNight() && !EnvironmentEffectSystem.IsWetEnvironment();
+        return AreBeesSleeping() ? 1f : Mathf.Max(1f, structuralMultiplier);
     }
 
     private static float GetHiveEmptyScaledMultiplier(Beehive beehive, float maxMultiplier)
@@ -1525,8 +1452,7 @@ internal static class BeehivePollinationSystem
         if (!GroundworkToolsDomain.BeehivePollinationFeatureEnabled ||
             beehive == null ||
             !IsValid(beehive) ||
-            (respectCurrentEnvironment &&
-             (IsNight() || EnvironmentEffectSystem.IsWetEnvironment())) ||
+            (respectCurrentEnvironment && AreBeesSleeping()) ||
             GetHoneyLevel(beehive) >= GetEffectiveMaxHoney(beehive) ||
             !IsBiomeAllowed(beehive))
         {
@@ -1536,9 +1462,9 @@ internal static class BeehivePollinationSystem
         return !TryGetCoverPercentage(beehive, out float coverPercentage) || HasFreeSpace(beehive, coverPercentage);
     }
 
-    private static bool IsNight()
+    private static bool AreBeesSleeping()
     {
-        return EnvMan.instance != null && !EnvMan.IsDaylight();
+        return EnvMan.instance != null && (!EnvMan.IsDaylight() || EnvMan.IsWet());
     }
 
     private static bool IsGrowingTarget(Plant plant)
@@ -1564,47 +1490,28 @@ internal static class BeehivePollinationSystem
         return Mathf.Lerp(1f, GroundworkToolsDomain.BeehiveCoverMaxSpeedMultiplier, openness);
     }
 
-    private static float GetNightProductionMultiplier(bool unloadedCatchup)
+    private static float GetSleepingHoneyMultiplier(bool unloadedCatchup)
     {
-        float nightRate = GroundworkToolsDomain.BeehiveNightHoneyRate;
-        if (nightRate >= 0.999f)
-        {
-            return 1f;
-        }
-
+        float sleepingRate = GroundworkToolsDomain.BeehiveSleepingHoneyRate;
         if (unloadedCatchup)
         {
-            return UnloadedCatchupDaylightShare + (1f - UnloadedCatchupDaylightShare) * nightRate;
+            // Past weather is unknown. Keep the existing day/night estimate for unloaded time.
+            return UnloadedCatchupDaylightShare + (1f - UnloadedCatchupDaylightShare) * sleepingRate;
         }
 
-        return EnvMan.instance != null && !EnvMan.IsDaylight()
-            ? nightRate
-            : 1f;
+        return AreBeesSleeping() ? sleepingRate : 1f;
     }
 
-    private static void AppendCurrentHoneyRateLine(
-        ref string hoverText,
-        float nightMultiplier,
-        float rainMultiplier)
+    internal static void PauseBeehiveProduction(Beehive beehive)
     {
-        string? line = null;
-        if (nightMultiplier < 0.999f)
-        {
-            line = GroundworkLocalization.Format(
-                "groundwork_beehive_night_rate", "Night: {0}", FormatMultiplier(nightMultiplier));
-        }
+        ZNetView? view = GameAccess.BeehiveView(beehive);
+        if (view == null || !view.IsValid()) return;
 
-        if (rainMultiplier < 0.999f)
-        {
-            string rain = GroundworkLocalization.Format(
-                "groundwork_beehive_rain_rate", "Rain: {0}", FormatMultiplier(rainMultiplier));
-            line = line == null ? rain : line + "  " + rain;
-        }
+        if (beehive.m_beeEffect != null && beehive.m_beeEffect.activeSelf)
+            beehive.m_beeEffect.SetActive(false);
 
-        if (line != null)
-        {
-            AppendLine(ref hoverText, Colorize(line));
-        }
+        if (view.IsOwner() && ZNet.instance != null)
+            view.GetZDO().Set(ZDOVars.s_lastTime, ZNet.instance.GetTime().Ticks);
     }
 
     private static void AppendHoverExplanation(Beehive beehive, ref string hoverText)
@@ -1613,11 +1520,8 @@ internal static class BeehivePollinationSystem
             beehive.m_maxCover > 0f &&
             beehive.m_coverPoint != null &&
             GroundworkToolsDomain.BeehiveCoverMaxSpeedMultiplier > 1.001f;
-        bool pollinationTargetsConfigured =
-            GroundworkToolsDomain.BeehivePollinationRadius > 0f &&
-            GroundworkToolsDomain.BeehivePollinationMaxPlants > 0;
         bool targetsSpeedHoney =
-            pollinationTargetsConfigured &&
+            GroundworkToolsDomain.PollinationEnabled &&
             GroundworkToolsDomain.BeehivePollinationHoneySpeedBonusPercentPerTarget > 0.001f;
 
         string? honeyExplanationKey = coverSpeedsHoney && targetsSpeedHoney
@@ -1839,7 +1743,7 @@ internal static class BeehivePollinationSystem
                     reported = true;
                     GroundworkPlugin.ModLogger.LogWarning(
                         $"Pollination {searchName} search reached the {buffer.Length}-collider maximum buffer capacity. " +
-                        "Results may be truncated in this unusually dense area; reduce the pollination radius or object density.");
+                        "Results may be truncated in this unusually dense area.");
                 }
 
                 return hitCount;
@@ -1876,7 +1780,7 @@ internal static class BeehivePollinationSystem
 
     private static string FormatMultiplier(float value)
     {
-        return "x" + value.ToString("0.#", CultureInfo.InvariantCulture);
+        return "x" + value.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
 }
@@ -1920,11 +1824,6 @@ internal static class BeehiveUpdateBeesPollinationPatch
     {
         __state = 0f;
         bool unloadedCatchup = BeehivePollinationSystem.ShouldUseUnloadedProductionCatchup(__instance);
-        if (EnvironmentEffectSystem.TryPauseBeehiveProduction(__instance, unloadedCatchup))
-        {
-            return false;
-        }
-
         __state = __instance.m_secPerUnit;
         float multiplier = BeehivePollinationSystem.GetProductionSpeedMultiplier(
             __instance,
@@ -1932,7 +1831,7 @@ internal static class BeehiveUpdateBeesPollinationPatch
             out bool canProcessProduction);
         if (multiplier <= 0.001f)
         {
-            EnvironmentEffectSystem.PauseBeehiveProduction(__instance);
+            BeehivePollinationSystem.PauseBeehiveProduction(__instance);
             return false;
         }
 
