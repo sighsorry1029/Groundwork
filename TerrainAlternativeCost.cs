@@ -89,7 +89,7 @@ internal sealed class TerrainAlternativeCost(Piece piece)
         {
             __state = placing;
             if (placing != null || __instance != Player.m_localPlayer || !__instance.GetBuildTool()) return;
-            var cost = TerrainToolRangeSystem.AlternativesFor(__instance.GetSelectedPiece());
+            var cost = TerrainToolRangeSystem.RefreshQuote(__instance.GetSelectedPiece());
             if (cost == null) return;
             bool click = ZInput.GetButtonDown("Attack") || ZInput.GetButtonDown("JoyPlace");
             cost.Refresh(__instance, click);

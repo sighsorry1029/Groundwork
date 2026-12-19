@@ -238,7 +238,7 @@ internal static class HudSetupPieceInfoGroundworkPatch
     private static void Prefix(Piece? piece, out PieceDescriptionState? __state)
     {
         __state = piece != null ? new PieceDescriptionState(piece, piece.m_description) : null;
-        if (Player.m_localPlayer) TerrainToolRangeSystem.AlternativesFor(piece)?.Refresh(Player.m_localPlayer);
+        if (Player.m_localPlayer) TerrainToolRangeSystem.RefreshQuote(piece)?.Refresh(Player.m_localPlayer);
         TerrainToolRangeSystem.AppendPieceDescription(piece);
         MassPlantingSystem.AppendPieceDescription(piece);
     }

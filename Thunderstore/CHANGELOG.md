@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.5
+
+### Path of Valheiman
+
+- Added three server settings under `99 - Compatibility`. All default to on and only apply when Path of Valheiman is installed.
+- `RequirePoVToolArea` keeps the hoe and cultivator at their base terrain radius until you gain a tool area bonus. Each 10% unlocks a quarter of the distance to the configured maximum. Turn it off to use the full range.
+- `RequirePoVBroadSowing` requires Broad Sowing for mass planting. Turn it off to plant up to 25 at once without the node. The main mass planting setting still applies.
+- `RequirePoVCuttings` requires Cuttings for Groundwork seed and spore drops. Turn it off to skip the node requirement. A zero Cuttings chance in Path of Valheiman still disables the drops.
+- Groundwork now controls the brush radius and material cost for managed terrain edits, including those paid for through CraftFrom. Path of Valheiman still handles pickaxe bonuses.
+- Updated the bundled ServerSync library for Valheim 1.0.32. Update Groundwork on the server and all clients.
+
 ## 1.2.4
 
 ### Path of Valheiman

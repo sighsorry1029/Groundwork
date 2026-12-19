@@ -23,6 +23,8 @@ internal static class PathOfValheimanCompatSystem
     internal static Player? ReplantPlayer { get; private set; }
     private static Func<bool>? _massPlantAllowed;
     private static Func<string, bool>? _hasPovStat;
+    private static Func<float>? _toolArea;
+    private static bool _areaWarningLogged;
     private static Func<string, float>? _povTunable;
     private static ConfigEntry<bool>? _wildSowingEnabled;
     private static Func<float>? _pickupRadius;
@@ -47,6 +49,7 @@ internal static class PathOfValheimanCompatSystem
         {
             Install(harmony, assembly);
             TryInstallSeedDrops(harmony, assembly, logWarning);
+            TryInstallToolArea(harmony, assembly, logWarning);
             logInfo($"Path of Valheiman {version} compatibility active after callback checks: shared planting/harvesting, growth and hive calculations coordinated; " +
                     (UsesCultivation ? "Wild sowing controls cultivation.yml planting; each planting costs one matching seed or spore." : "cultivation remains with PlantEverything/PoV."));
             return true;
@@ -178,6 +181,8 @@ internal static class PathOfValheimanCompatSystem
         ReplantPlayer = null;
         _massPlantAllowed = null;
         _hasPovStat = null;
+        _toolArea = null;
+        _areaWarningLogged = false;
         _povTunable = null;
         _seedWarning = null;
         _wildSowingEnabled = null;
@@ -197,16 +202,78 @@ internal static class PathOfValheimanCompatSystem
     }
 
     internal static bool UsesMassPlantingNodes => IsActive && _hasPovStat != null;
-    internal static bool MassPlantingUnlocked => UsesMassPlantingNodes && _hasPovStat!("MassPlant");
+    internal static bool MassPlantingUnlocked => UsesMassPlantingNodes &&
+        (GroundworkPlugin.Compatibility.RequirePoVBroadSowing?.Value == false || _hasPovStat!("MassPlant"));
+
+    // Only replace PoV's terrain substitution where Groundwork will apply the brush.
+    // Its terrain registration, pickaxe attack and direct PlacePiece calls stay native.
+    private static bool AllowPoVSoil(Player __0, Piece __1) =>
+        _toolArea == null || !TerrainToolRangeSystem.ControlsSoil(__0, __1);
+
+    private static void TryInstallToolArea(Harmony harmony, Assembly assembly, Action<string> warn)
+    {
+        var soil = assembly.GetType("PassiveTree.PickaxeDigArea+PlaceSoil");
+        if (soil == null) return;
+        try
+        {
+            var hook = AccessTools.DeclaredMethod(soil, "Prefix", [typeof(Player), typeof(Piece).MakeByRefType()]);
+            var place = AccessTools.DeclaredMethod(typeof(Player), nameof(Player.PlacePiece));
+            if (hook == null || !hook.IsStatic || hook.ReturnType != typeof(void) ||
+                Harmony.GetPatchInfo(place)?.Prefixes.Count(p => p.owner == PluginGuid && p.PatchMethod == hook) != 1)
+                throw new MissingMethodException("Active PoV PlaceSoil.Prefix");
+
+            // Match Subjects.Of(Tool).Require(Tool) once. Global AreaPct does not qualify.
+            Type Pov(string name) => assembly.GetType("PassiveTree." + name, true)!;
+            var subject = Pov("Subject");
+            var subjects = Pov("Subjects");
+            var tool = Enum.Parse(subject, "Tool");
+            var list = Array.CreateInstance(subject, 1);
+            list.SetValue(tool, 0);
+            var scope = AccessTools.DeclaredMethod(subjects, "Of", [subject.MakeArrayType()]).Invoke(null, [list]);
+            scope = AccessTools.DeclaredMethod(subjects, "Require", [subject, subject]).Invoke(scope, [tool, Enum.Parse(subject, "None")]);
+            var stat = Pov("Stat");
+            var stats = Pov("StatSet");
+            var current = Expression.Variable(stats);
+            var read = Expression.Lambda<Func<float>>(Expression.Block([current],
+                Expression.Assign(current, Expression.Call(AccessTools.DeclaredPropertyGetter(Pov("Gathering"), "S"))),
+                Expression.Condition(Expression.Equal(current, Expression.Constant(null, stats)), Expression.Constant(0f),
+                    Expression.Call(current, AccessTools.DeclaredMethod(stats, "Get", [stat, subjects]),
+                        Expression.Constant(Enum.Parse(stat, "AreaPct")), Expression.Constant(scope, subjects))))).Compile();
+            harmony.Patch(hook, prefix: new HarmonyMethod(typeof(PathOfValheimanCompatSystem), nameof(AllowPoVSoil)));
+            _toolArea = read;
+        }
+        catch (Exception error)
+        {
+            warn($"PoV terrain coordination unavailable, retaining original handlers: {error.GetBaseException().Message}");
+        }
+    }
+
+    // Four ranks of 10% each, rounded as in PlaceSoil. Never cache the character's stats.
+    internal static int ToolAreaRank()
+    {
+        if (_toolArea == null || GroundworkPlugin.Compatibility.RequirePoVToolArea?.Value == false) return 4;
+        if (!Player.m_localPlayer) return 0;
+        try { return Mathf.Clamp(Mathf.RoundToInt(_toolArea() * 100f / 10f), 0, 4); }
+        catch (Exception error)
+        {
+            // A failing optional callback must not break placement or grant the full radius.
+            if (!_areaWarningLogged)
+            {
+                _areaWarningLogged = true;
+                GroundworkPlugin.ModLogger.LogWarning($"PoV tool area unavailable, using the base radius: {error.GetBaseException().Message}");
+            }
+            return 0;
+        }
+    }
 
     internal static bool CanCoordinateSeedDrops => IsActive && _povTunable != null;
+    internal static bool RequiresCuttings => IsPresent && GroundworkPlugin.Compatibility.RequirePoVCuttings?.Value != false;
 
     private static bool CuttingsChancePositive => _povTunable!("cuttings.chance") > 0f;
 
-    internal static bool CuttingsRewardAvailableForCatalog()
+    internal static bool CuttingsRewardAvailable()
     {
-        // The catalog describes the unlock for any character. Opening it must not
-        // query the local player's nodes or change the harvest handoff on failure.
+        // The catalog and the object owner must never query the local character's nodes.
         try { return CanCoordinateSeedDrops && CuttingsChancePositive; }
         catch (Exception) { return false; }
     }
@@ -217,7 +284,7 @@ internal static class PathOfValheimanCompatSystem
         get
         {
             if (!CanCoordinateSeedDrops) return false;
-            try { return _hasPovStat!("Cuttings") && CuttingsChancePositive; }
+            try { return CuttingsChancePositive && (!RequiresCuttings || _hasPovStat!("Cuttings")); }
             catch (Exception ex)
             {
                 _povTunable = null;

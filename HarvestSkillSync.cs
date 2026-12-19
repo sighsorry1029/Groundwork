@@ -139,7 +139,7 @@ internal static class HarvestSkillSync
         extended[arguments.Length + 4] = level;
         if (seed != 0)
         {
-            extended[arguments.Length + 5] = PathOfValheimanCompatSystem.IsPresent ? CuttingsMarker : SeedMarker;
+            extended[arguments.Length + 5] = PathOfValheimanCompatSystem.RequiresCuttings ? CuttingsMarker : SeedMarker;
             extended[arguments.Length + 6] = seed;
         }
         if (sendRate)

@@ -28,7 +28,7 @@ namespace Groundwork;
 public class GroundworkPlugin : BaseUnityPlugin
 {
     internal const string ModName = "Groundwork";
-    internal const string ModVersion = "1.2.4";
+    internal const string ModVersion = "1.2.5";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private const string JewelcraftingGuid = "org.bepinex.plugins.jewelcrafting";
@@ -408,6 +408,22 @@ public class GroundworkPlugin : BaseUnityPlugin
             General.Bind(plugin);
             TerrainTools.Bind(plugin);
             Farming.Bind(plugin);
+            Compatibility.Bind(plugin);
+        }
+    }
+
+    internal static class Compatibility
+    {
+        internal static ConfigEntry<bool>? RequirePoVToolArea;
+        internal static ConfigEntry<bool>? RequirePoVBroadSowing;
+        internal static ConfigEntry<bool>? RequirePoVCuttings;
+
+        internal static void Bind(GroundworkPlugin plugin)
+        {
+            const string compatibility = "99 - Compatibility";
+            RequirePoVToolArea = plugin.config(compatibility, nameof(RequirePoVToolArea), true, synchronizedSetting: true);
+            RequirePoVBroadSowing = plugin.config(compatibility, nameof(RequirePoVBroadSowing), true, synchronizedSetting: true);
+            RequirePoVCuttings = plugin.config(compatibility, nameof(RequirePoVCuttings), true, synchronizedSetting: true);
         }
     }
 

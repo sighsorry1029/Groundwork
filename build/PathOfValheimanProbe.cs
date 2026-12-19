@@ -58,6 +58,11 @@ internal static class PathOfValheimanProbe
             new object[] { Path.Combine(Path.GetDirectoryName(path), "probe.exe"), null, null, null });
         var config = new ConfigFile(Path.Combine(Path.GetDirectoryName(path), "pov-probe.cfg"), false) { SaveOnConfigSet = false };
         ConfigEntry<bool> wildSowing = config.Bind("1. Balance", "Wild sowing", true);
+        var compatibility = mod.GetType("Groundwork.GroundworkPlugin+Compatibility", true);
+        var cuttings = config.Bind("99 - Compatibility", "RequirePoVCuttings", true);
+        compatibility.GetField("RequirePoVCuttings", Static).SetValue(null, cuttings);
+        compatibility.GetField("RequirePoVBroadSowing", Static).SetValue(null,
+            config.Bind("99 - Compatibility", "RequirePoVBroadSowing", true));
         FieldInfo wildSowingField = pov.GetType("PassiveTree.Plugin", true).GetField("WildSowingEnabled", Static);
         object originalWildSowing = wildSowingField.GetValue(null);
         wildSowingField.SetValue(null, wildSowing);
@@ -79,6 +84,8 @@ internal static class PathOfValheimanProbe
             // Reproduce startup order: PoV already installed its callback before GW patches that callback.
             povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Plant_GetGrowTime", true)).Patch();
             povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Gathering+Pickable_Interact", true)).Patch();
+            var soil = pov.GetType("PassiveTree.PickaxeDigArea+PlaceSoil");
+            if (soil != null) povPatches.CreateClassProcessor(soil).Patch();
             if (pov.GetType("PassiveTree.Farming+Regrowth") != null)
                 povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Pickable_Interact_Wild", true)).Patch();
             assert((bool)Call("TryInstall", harmony, pov, new System.Version(5, 0, 5),
@@ -97,13 +104,20 @@ internal static class PathOfValheimanProbe
                 bool unlocked = false;
                 float chance = 0.06f;
                 bool CanRequest() => (bool)compat.GetProperty("LocalCuttingsUnlocked", Static).GetValue(null);
-                var catalogReward = (Func<bool>)compat.GetMethod("CuttingsRewardAvailableForCatalog", Static)
+                var catalogReward = (Func<bool>)compat.GetMethod("CuttingsRewardAvailable", Static)
                     .CreateDelegate(typeof(Func<bool>));
                 try
                 {
                     stats.SetValue(null, (Func<string, bool>)(name => name == "Cuttings" && unlocked));
                     tunable.SetValue(null, (Func<string, float>)(name => name == "cuttings.chance" ? chance : 0f));
                     assert(!CanRequest() && catalogReward(), "A locked character can see the Cuttings source but cannot claim its seed");
+                    cuttings.Value = false;
+                    assert(CanRequest() && !(bool)compat.GetProperty("RequiresCuttings", Static).GetValue(null),
+                        "Disabling the Cuttings requirement releases the node gate");
+                    chance = 0f;
+                    assert(!CanRequest() && !catalogReward(), "Bypassing Cuttings must still respect a zero reward rate");
+                    chance = 0.06f;
+                    cuttings.Value = true;
                     unlocked = true;
                     assert(CanRequest(), "Taking Cuttings takes effect on the next harvest");
                     chance = 0f;
@@ -117,7 +131,8 @@ internal static class PathOfValheimanProbe
             assert(warnings.Count == 0 && messages.Any(m => m.Contains("compatibility active")),
                 "Matching callbacks do not warn just because version metadata differs");
             bool hasStatsApi = pov.GetType("Valheiman.Api.Stats") != null;
-            assert(harmony.GetPatchedMethods().Count() == (hasStatsApi ? 14 : 13), "PoV coordination, cultivation and optional planting gate install atomically");
+            assert(harmony.GetPatchedMethods().Count() == (hasStatsApi ? 14 : 13) + (soil == null ? 0 : 1),
+                "PoV coordination, cultivation and optional planting and soil gates installed");
             assert((bool)compat.GetProperty("UsesMassPlantingNodes", Static).GetValue(null) == hasStatsApi,
                 "Planting takeover requires the public stats API and successful hook installation");
             if (hasStatsApi) VerifyPlantingProgression(mod, pov, assert);
@@ -545,6 +560,15 @@ internal static class PathOfValheimanProbe
                 assert(!cachedAllowed(), "Cached PoV getter also observes Groundwork takeover");
                 _broadSowing = false;
                 assert(Max() == 0 && Hint(false).Contains("Broad Sowing"), "Refund is read immediately without stale unlock cache");
+                var require = (ConfigEntry<bool>)mod.GetType("Groundwork.GroundworkPlugin+Compatibility", true)
+                    .GetField("RequirePoVBroadSowing", Static).GetValue(null);
+                require.Value = false;
+                assert(Max() == 25 && Hint(true) == null && !cachedAllowed(), "Bypass unlocks at Farming zero without re-enabling duplicate planting");
+                _massPlantEnabled = false;
+                assert(Max() == 0, "Master mass planting switch still applies");
+                _massPlantEnabled = true;
+                require.Value = true;
+                assert(Max() == 0, "Enabling the node gate revokes the bypass");
                 _broadSowing = true;
                 assert(Max() == 25, "Reacquiring the ability restores the maximum");
                 compat.GetProperty("IsActive", Static).GetSetMethod(true).Invoke(null, new object[] { false });

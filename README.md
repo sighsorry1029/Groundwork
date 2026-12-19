@@ -53,7 +53,7 @@ The host sets forage and seed drops in `BepInEx/config/Groundwork/cultivation.ym
 
 ## Compatibility
 
-> With **Path of Valheiman**, Broad Sowing unlocks planting batches up to 25. The Wild sowing setting controls forage planting, and Cuttings unlocks Groundwork seed drops for supported plants.
+> With **Path of Valheiman**, server admins can choose whether tool area bonuses, Broad Sowing and Cuttings are required for adjustable brushes, mass planting and seed drops. All three requirements default to on under `99 - Compatibility`. PoV's Wild sowing setting controls forage planting.
 
 - **PlantEverything** handles forage planting, uprooting, and harvested visuals. Groundwork skips `cultivation.yml`. Grid and batch planting still work for ordinary crops and saplings.
 - **Plantations** supplies the planting seed for each shared species with its vanilla seed drop enabled.

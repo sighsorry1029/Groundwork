@@ -150,6 +150,8 @@
     <Reference Include="PlayFabParty">
       <HintPath>..\..\..\..\Program Files (x86)\Steam\steamapps\common\Valheim\valheim_Data\Managed\PlayFabParty.dll</HintPath>
     </Reference>
+    <!-- ServerSync valheim-1.0.32-r2, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
+         SHA-256 b4228ff5275b02fb5ef3e939fb798b10e4178f84c565cee6dc0373731a653f72 -->
     <Reference Include="ServerSync">
       <HintPath>Libs\ServerSync.dll</HintPath>
     </Reference>

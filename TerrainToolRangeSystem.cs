@@ -206,6 +206,7 @@ internal static class TerrainToolRangeSystem
         }
 
         SetActiveRangeRule(rule);
+        RefreshToolArea(rule);
         TryTogglePreviewMode();
         if (rule.MinRange == rule.MaxRange) return;
 
@@ -217,7 +218,9 @@ internal static class TerrainToolRangeSystem
 
         float currentRange = GetCurrentRange(rule);
         float step = GroundworkToolsDomain.TerrainToolRangeStep;
-        float nextRange = Mathf.Clamp(currentRange + Math.Sign(scroll) * step, rule.MinRange, rule.MaxRange);
+        float nextRange = currentRange + Math.Sign(scroll) * step;
+        // A partial PoV cap can fall between wheel steps. Round before clipping at that cap.
+        if (!rule.PartialArea) nextRange = Mathf.Clamp(nextRange, rule.MinRange, rule.MaxRange);
         nextRange = Mathf.Round(nextRange / step) * step;
         nextRange = Mathf.Clamp(nextRange, rule.MinRange, rule.MaxRange);
         if (Mathf.Abs(nextRange - currentRange) < 0.001f)
@@ -281,7 +284,11 @@ internal static class TerrainToolRangeSystem
 
         float range = GetCurrentRange(rule);
         string rangeInfo = FormatPreviewToggleHint();
-        if (rule.MinRange != rule.MaxRange)
+        if (rule.AreaLocked)
+        {
+            rangeInfo += "\n" + GroundworkLocalization.Text("groundwork_terrain_pov_locked", "Changing radius requires a PoV tool area bonus");
+        }
+        else if (rule.MinRange != rule.MaxRange)
         {
             string shortcut = FormatRangeModifierShortcut();
             string rangeHint = shortcut.Length == 0
@@ -326,9 +333,16 @@ internal static class TerrainToolRangeSystem
 
         ActivePlacements[player] = new ActivePlacementContext(
             rule,
+            GetCurrentRange(rule),
             GameAccess.RightItem(player),
             CreateActiveGridPlacementState(rule));
     }
+
+    internal static bool ControlsSoil(Player player, Piece piece) =>
+        player && player == Player.m_localPlayer && piece && ActivePlacements.TryGetValue(player, out var placement) &&
+        placement.Rule.ManagedSoil && placement.Rule.Piece == piece && placement.ExpectedTool != null &&
+        ReferenceEquals(placement.ExpectedTool, GameAccess.RightItem(player)) &&
+        placement.Rule.ToolName.Equals(ResolveCurrentToolPrefabName(player), StringComparison.OrdinalIgnoreCase);
 
     internal static void EndTryPlacePiece(Player player, Piece piece, bool placed)
     {
@@ -341,7 +355,7 @@ internal static class TerrainToolRangeSystem
         {
             PendingPlacementCosts[player] = new PendingPlacementCost(
                 placement.Rule,
-                GetCurrentRange(placement.Rule),
+                placement.Range,
                 Time.frameCount,
                 placement.ExpectedTool);
             InvalidateCustomRangePreviewGeometry();
@@ -365,7 +379,7 @@ internal static class TerrainToolRangeSystem
         if (cuisineStroke && Utils.GetPrefabName(terrainOp.gameObject) != rule.PiecePrefabName) return null;
         TerrainOpSettingsState state = TerrainOpSettingsState.Capture(terrainOp.m_settings);
         ApplyTerrainOpOverrides(terrainOp.m_settings, rule);
-        ApplyRangeToSettings(terrainOp.m_settings, GetCurrentRange(rule));
+        ApplyRangeToSettings(terrainOp.m_settings, placement.Range);
         ApplyCapturedGridPreviewPosition(placement.GridPlacementState, terrainOp);
         if (cuisineStroke && !TerrainOp.m_forceDisableTerrainOps && terrainOp.m_settings.m_paintCleared)
         {
@@ -583,6 +597,25 @@ internal static class TerrainToolRangeSystem
     internal static TerrainAlternativeCost? AlternativesFor(Piece? piece) =>
         piece && TryRule(piece!, out var rule) ? rule.Alternatives : null;
 
+    // Reprice before the HUD or CraftFrom reads the bill, including alternative rows.
+    // Do not republish a bill from inside a payment callback.
+    internal static TerrainAlternativeCost? RefreshQuote(Piece? piece)
+    {
+        if (!piece || !TryRule(piece!, out var rule)) return null;
+        RefreshToolArea(rule);
+        return rule.Alternatives;
+    }
+
+    private static void RefreshToolArea(TerrainToolRule rule)
+    {
+        if (!rule.ManagedSoil || !Player.m_localPlayer || ActivePlacements.ContainsKey(Player.m_localPlayer)) return;
+        float before = GetCurrentRange(rule);
+        if (!rule.SetAreaRank(PathOfValheimanCompatSystem.ToolAreaRank())) return;
+        float range = GetCurrentRange(rule);
+        if (CurrentRanges.ContainsKey(rule.Id)) CurrentRanges[rule.Id] = range;
+        if (range != before) ApplyCurrentCostToPiece(rule);
+    }
+
     internal static void SetCuisineRule(NormalizedTerrainToolConfig config, Piece piece, float nativeRadius,
         Piece.Requirement[] rows, TerrainOp.Settings? brush)
     {
@@ -767,9 +800,8 @@ internal static class TerrainToolRangeSystem
 
     private static float GetCurrentRange(TerrainToolRule rule)
     {
-        return CurrentRanges.TryGetValue(rule.Id, out float range)
-            ? Mathf.Clamp(range, rule.MinRange, rule.MaxRange)
-            : rule.DefaultRange;
+        return Mathf.Clamp(CurrentRanges.TryGetValue(rule.Id, out float range) ? range : rule.DefaultRange,
+            rule.MinRange, rule.MaxRange);
     }
 
     private static void SetActiveRangeRule(TerrainToolRule rule)
@@ -2533,7 +2565,7 @@ internal static class TerrainToolRangeSystem
 
     private static string FormatRange(float range)
     {
-        return range.ToString("0.#", CultureInfo.InvariantCulture);
+        return range.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     private static string FormatShortcut(KeyboardShortcut shortcut)
@@ -2780,10 +2812,12 @@ internal static class TerrainToolRangeSystem
 
     private struct ActivePlacementContext(
         TerrainToolRule rule,
+        float range,
         ItemDrop.ItemData? expectedTool,
         ActiveGridPlacementState? gridPlacementState)
     {
         internal readonly TerrainToolRule Rule = rule;
+        internal readonly float Range = range;
         internal readonly ItemDrop.ItemData? ExpectedTool = expectedTool;
         internal readonly ActiveGridPlacementState? GridPlacementState = gridPlacementState;
         internal Vector3 SoilCenter;
@@ -2876,15 +2910,20 @@ internal static class TerrainToolRangeSystem
             float defaultRange)
         {
             Id = $"{config.ToolPrefabName}:{config.PiecePrefabName}";
+            ToolName = config.ToolPrefabName;
+            ManagedSoil = config.RangeEnabled &&
+                (ToolName.Equals("Hoe", StringComparison.OrdinalIgnoreCase) || ToolName.Equals("Cultivator", StringComparison.OrdinalIgnoreCase));
             PiecePrefabName = config.PiecePrefabName;
             Piece = piece;
             BaseRequirements = baseRequirements;
             if (config.UseAlternativeCost) Alternatives = new TerrainAlternativeCost(piece);
             RangeEnabled = config.RangeEnabled;
             BaseRange = baseRange;
-            MinRange = minRange;
-            MaxRange = maxRange;
+            MinRange = configuredMin = minRange;
+            MaxRange = configuredMax = maxRange;
             DefaultRange = defaultRange;
+            // The build menu can query a newly equipped tool before its first placement frame.
+            if (ManagedSoil) SetAreaRank(PathOfValheimanCompatSystem.ToolAreaRank());
             MaterialCostFactor = config.MaterialCostFactor;
             StaminaCostFactor = config.StaminaCostFactor;
             DurabilityFactor = config.DurabilityFactor;
@@ -2904,9 +2943,24 @@ internal static class TerrainToolRangeSystem
 
         private float BaseRange { get; }
 
-        internal float MinRange { get; }
+        internal string ToolName { get; }
+        internal bool ManagedSoil { get; }
+        private readonly float configuredMin, configuredMax;
+        private int rank = 4;
+        internal float MinRange { get; private set; }
+        internal float MaxRange { get; private set; }
+        internal bool AreaLocked => rank == 0 && configuredMin < configuredMax;
+        internal bool PartialArea => rank is > 0 and < 4;
 
-        internal float MaxRange { get; }
+        internal bool SetAreaRank(int value)
+        {
+            if (rank == value) return false;
+            rank = value;
+            float start = Mathf.Clamp(BaseRange, configuredMin, configuredMax);
+            MaxRange = Mathf.Lerp(start, configuredMax, rank / 4f);
+            MinRange = rank == 0 ? start : configuredMin;
+            return true;
+        }
 
         internal float DefaultRange { get; }
 

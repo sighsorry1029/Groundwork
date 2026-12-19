@@ -108,8 +108,8 @@ internal static class CultivationSeedSystem
     internal static void CollectHarvestSeeds(Action<string, string, float, float, float, bool> collect)
     {
         if (!HasActiveRules) return;
-        bool cuttings = PathOfValheimanCompatSystem.IsPresent;
-        if (cuttings && !PathOfValheimanCompatSystem.CuttingsRewardAvailableForCatalog()) return;
+        bool cuttings = PathOfValheimanCompatSystem.RequiresCuttings;
+        if (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CuttingsRewardAvailable()) return;
         float multiplier = GroundworkPlugin.Settings.Farming.SeedChanceMultiplier.Value;
         foreach (Drop drop in ByPlant.Values)
         {
@@ -135,7 +135,8 @@ internal static class CultivationSeedSystem
 
     internal static void OnHarvest(Pickable target, int requestedSeed, bool fromCuttings, float level)
     {
-        if (requestedSeed == 0 || fromCuttings != PathOfValheimanCompatSystem.IsPresent ||
+        if (requestedSeed == 0 || fromCuttings != PathOfValheimanCompatSystem.RequiresCuttings ||
+            (PathOfValheimanCompatSystem.IsPresent && !PathOfValheimanCompatSystem.CuttingsRewardAvailable()) ||
             !TryGet(target, out Drop drop) || drop.ItemHash != requestedSeed) return;
         float baseChance = CultivationSystem.IsPlantedPickable(target) ? drop.Rule.PlantedChance : drop.Rule.WildChance;
         float chance = Chance(baseChance, level, GroundworkPlugin.Settings.Farming.SeedChanceMultiplier.Value);

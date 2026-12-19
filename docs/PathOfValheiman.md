@@ -6,6 +6,18 @@ Groundwork detects Path of Valheiman (PoV) as an optional dependency. It checks 
 
 The cultivation integration was originally checked with PoV **5.1.0** and the Cuttings reward with **6.0.14**. PoV **7.5.3** also supports regrowth bonuses when another player owns the harvested object. Use matching Groundwork and PoV versions on the server and clients.
 
+## Server settings
+
+The three switches in `[99 - Compatibility]` default to `true`. ServerSync applies the server values to everyone. Each player uses their own PoV bonuses. Without PoV these settings have no effect.
+
+| Setting | On | Off |
+| --- | --- | --- |
+| `RequirePoVToolArea` | A Hoe or Cultivator terrain brush starts at the base radius within the YAML limits. Each 10% tool area bonus unlocks another quarter of the distance to the maximum. | The full YAML range is available. |
+| `RequirePoVBroadSowing` | Broad Sowing unlocks batches of up to 25. | Up to 25 plants are available without the node, even at Farming 0. |
+| `RequirePoVCuttings` | The harvester needs Cuttings for Groundwork seed and spore drops. | Groundwork rolls for drops without the node. A zero PoV Cuttings chance still disables them. |
+
+With a 2 m base and a 5 m maximum, the brush stays at 2 m without a bonus. The selectable maximum rises to 2.75, 3.5, 4.25 and 5 m as the bonus increases. Groundwork controls the radius and material cost on managed placements with either setting. PoV keeps its normal terrain variants for other operations, including pickaxe attacks. CraftFrom retains its separate chest access rules.
+
 ## Wild sowing and YAML planting
 
 When the compatibility adapter is active and PlantEverything is absent, PoV's **`[1. Balance] Wild sowing`** setting controls Groundwork's additional Pickable recipes:
@@ -66,7 +78,7 @@ This enables planting and seed drops for Lingonberry. The default chances are 1%
 ## Other compatibility behavior
 
 - **Progression:** PoV's skill progression policy remains authoritative. Its default `Disable vanilla progression = true` and `Frozen skill level = 0` can reduce Groundwork's other Farming-based bonuses. Groundwork does not substitute saved skill levels or tree levels.
-- **Mass/grid planting:** With PoV's public stats API, Broad Sowing (`MassPlant`) unlocks up to 25 plants regardless of Farming level. Refunding it returns selection to single planting. Alt + wheel, previews, G grid toggling and Groundwork's key hints remain available; G grid planting itself does not require the ability. PoV's separate mass-plant input, preview and extra placements are suppressed, including while its own key is held. Groundwork's `Mass Planting Enabled` still controls multi-plant placement. Without the stats API, the previous PoV planting handoff is retained. No PoV width/length settings are imported. Without PoV, Groundwork keeps its Farming-level conditions.
+- **Mass and grid planting** follow Groundwork's controls. If Broad Sowing is required, refunding it returns selection to single planting. The G grid remains available. `Mass Planting Enabled` still controls all batches. With PoV's stats API, Groundwork suppresses PoV's own batch input, preview and extra placements. Older versions without the API keep their previous handoff. Without PoV, Farming level determines batch size.
 - **Harvesting:** PoV's area-pickup ability handles automatic range harvesting when available. Additional calls from Groundwork's scythe/range harvest or PoV's airborne harvest do not start another area search.
 - **Tools:** PoV's scythe radius and pickaxe terrain-prefab selection run before Groundwork's corresponding changes. Node bonuses remain PoV's calculations.
 - Explicit `plants.yml` grow times are applied before PoV's growth bonus and Groundwork's effects. With PoV 7.5.3, the wild-regrowth multiplier travels with the picker's harvest request. The object owner records it once after a successful pick. The actual harvest time is preserved, and regrowth, fertilizer and hover text use the same cycle. Older PoV releases that grant the bonus only on locally owned targets retain that behavior.
@@ -80,7 +92,9 @@ For wild regrowth the picker reports their local PoV multiplier. The object owne
 
 The placement gate covers the normal player planting path. Other mods can supply their own direct placement APIs.
 
-Automated checks use original game/PoV assemblies in an isolated Mono process and cover configuration transitions, duplicate recipe suppression, existing registration retention, PlantEverything handoff and rollback on an incompatible callback. They do not run a Unity scene or a multiplayer server.
+The Mono checks use original game and PoV assemblies to cover configuration transitions, duplicate recipe suppression, existing registration retention, PlantEverything handoff and rollback on an incompatible callback.
+
+`build/Native/Test-PovIntegration.ps1` runs a separate isolated dedicated server with Groundwork, PoV, Jotunn and CraftFrom. It needs the local GameTest runtime, Debug builds of both mods and their test projects, and a `-Plugins` directory containing PoV and Jotunn. The test supplies a local character, PoV stats and aim. It compares the quoted and stored material counts with terrain edits and crop creation, and checks berry harvest rewards. Real input, remote clients and ownership transfer need separate testing.
 
 Before deploying to an existing multiplayer world, verify:
 

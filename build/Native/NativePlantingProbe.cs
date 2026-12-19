@@ -14,7 +14,7 @@ namespace Groundwork.Tests;
 
 // Explicitly invoked after the CFC suite in the named disposable Unity server.
 // This assembly is a test helper, not a BepInEx plugin or a user-game deployment.
-public static class NativePlantingProbe
+public static partial class NativePlantingProbe
 {
     private const string IsolatedFolder = "cfc-native-1811a1283c5f4280bbf426b5f45694b2";
     private const long UnresponsiveOwner = 71941928802L;
@@ -61,7 +61,14 @@ public static class NativePlantingProbe
 
     public static IEnumerator Run(Action<string> log)
     {
-        if (!string.Equals(new System.IO.DirectoryInfo(Paths.GameRootPath).Name, IsolatedFolder, StringComparison.OrdinalIgnoreCase))
+        var root = new System.IO.DirectoryInfo(Paths.GameRootPath);
+        var args = Environment.GetCommandLineArgs();
+        int save = Array.IndexOf(args, "-savedir");
+        bool pov = root.Name == "Server" && root.Parent?.Name == "runtime" && root.Parent.Parent?.Name == "GameTest" &&
+            args.Contains("-gw-pov") && args.Contains("-cfc-groundwork-only") && save >= 0 && save + 1 < args.Length &&
+            new System.IO.DirectoryInfo(args[save + 1]).Parent?.Parent?.FullName == System.IO.Path.Combine(root.Parent.Parent.FullName, "saves") &&
+            ZNet.instance && ZNet.instance.IsDedicated() && ZNet.instance.IsServer() && !Player.m_localPlayer;
+        if (!pov && !string.Equals(root.Name, IsolatedFolder, StringComparison.OrdinalIgnoreCase))
         {
             log("GW_CFC_SKIPPED requires the named isolated Unity runtime");
             yield break;
@@ -96,6 +103,13 @@ public static class NativePlantingProbe
             ("CultivationSeedRecipes", f => f.CultivationSeedRecipes()),
             ("ForageSeedRefunds", f => f.ForageSeedRefunds())
         };
+        if (pov) cases = new (string Name, Func<Fixture, IEnumerator> Test)[]
+        {
+            ("PoVToolArea", f => f.PovTerrain()),
+            ("PoVCultivator", f => f.PovTerrain(paint: true)),
+            ("PoVCuttings", f => f.PovSeeds()),
+            ("PoVBroadSowing", f => f.SharedPlantingPreview(false, pov: true))
+        };
         int passed = 0;
         bool hasCraftFrom = Chainloader.PluginInfos.ContainsKey("sighsorry.CraftFrom");
         foreach (var test in cases)
@@ -105,7 +119,14 @@ public static class NativePlantingProbe
             Fixture fixture = null;
             IEnumerator steps = null;
             Exception failure = null;
-            try { fixture = new Fixture(log); fixture.Initialize(); steps = test.Test(fixture); }
+            try
+            {
+                if (pov && !hasCraftFrom) throw new InvalidOperationException("CraftFrom is required");
+                fixture = new Fixture(log);
+                fixture.Initialize();
+                if (pov) fixture.Player.enabled = false;
+                steps = test.Test(fixture);
+            }
             catch (Exception error) { failure = error; }
             var stack = new Stack<IEnumerator>();
             if (failure == null) stack.Push(steps);
@@ -123,11 +144,12 @@ public static class NativePlantingProbe
             while (stack.Count > 0) (stack.Pop() as IDisposable)?.Dispose();
             try { fixture?.Dispose(); }
             catch (Exception error) { failure = failure ?? error; }
-            if (failure != null) { log($"GW_CFC_FAIL {test.Name} after {passed}: {failure}"); yield break; }
+            if (failure != null) { log($"GW_CFC_FAIL {test.Name} after {passed}: {failure}"); if (!pov) yield break; continue; }
             passed++;
             log("GW_CFC_PASS " + test.Name);
         }
-        log($"GW_CFC_SUITE_PASS {passed} native planting groups; actual original PlacePiece and committed network crops, controlled owner wait; no real client login/input simulation");
+        if (pov && passed != cases.Length) { log("GW_POV_FAILED"); yield break; }
+        log($"GW_CFC_SUITE_PASS {passed} native planting groups; no real client login/input simulation");
     }
 
     private static IEnumerator NativeCreation(Fixture f)
@@ -209,7 +231,7 @@ public static class NativePlantingProbe
         }
     }
 
-    private sealed class Fixture : IDisposable
+    private sealed partial class Fixture : IDisposable
     {
         private const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -395,7 +417,7 @@ public static class NativePlantingProbe
             return false;
         }
 
-        internal IEnumerator SharedPlantingPreview(bool cancel, bool singleForage = false)
+        internal IEnumerator SharedPlantingPreview(bool cancel, bool singleForage = false, bool pov = false)
         {
             // Let destruction of the previous fixture's colliders finish before the next click.
             yield return null;
@@ -426,20 +448,21 @@ public static class NativePlantingProbe
             var tool = Bag.GetAllItems().Single();
             input = piece.m_resources.Single().m_resItem;
             Add(Bag, 2);
-            if (cancel)
+            if (cancel || pov)
             {
                 // CraftFrom indexes chests by their position at creation.
                 SpawnChest(origin + Vector3.back * 2f);
                 int stored = singleForage ? 2 : 1;
                 Bag.RemoveItem(input.m_itemData.m_shared.m_name, stored);
                 Add(Box, stored);
-                RemoteOwner();
+                if (cancel) RemoteOwner();
             }
             Invalidate();
-            Player.GetSkills().CheatRaiseSkill("Farming", 100, false);
+            if (!pov) Player.GetSkills().CheatRaiseSkill("Farming", 100, false);
             Check(Player.EquipItem(tool) && Player.SetSelectedPiece(piece), "Could not select " + piece.name);
             AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
             Hud.CloseBuildUi();
+            if (pov) CheckBroadSowing();
             mass.GetMethod("EnsureActivePlantSelection", Static).Invoke(null, new object[] { Player, piece });
             var selection = mass.GetField("_selectedPlantCount", Static);
             if (!singleForage) selection.SetValue(null, 5);
@@ -462,6 +485,8 @@ public static class NativePlantingProbe
                 Check((bool)mass.GetMethod("CanUsePlantingControls", Static).Invoke(null, new object[] { Player }),
                     $"Planting controls unavailable: place={Player.InPlaceMode()} build={Hud.IsPieceSelectionVisible()} radial={Hud.InRadial()} inventory={InventoryGui.IsVisible()} menu={Menu.IsVisible()} console={Console.IsVisible()}");
                 Check(Available(2) == 2, "CraftFrom must see both seeds before the click");
+                if (pov) Check((bool)mass.GetMethod("UsesSharedMaterials", Static).Invoke(null, new object[] { Player, piece }),
+                    $"No shared planting path, count={selection.GetValue(null)} noCost={Player.NoCostCheat()}");
                 Player.TryPlacePiece(piece);
                 Check(batch.GetValue(null) != null, "Click did not enter the Groundwork shared planting path");
                 if (cancel)
@@ -481,6 +506,8 @@ public static class NativePlantingProbe
                 yield return null;
                 var created = Crops().Where(p => !before.Contains(State(p).m_uid)).ToArray();
                 spawned.AddRange(created);
+                if (pov) log($"GW_POV planting seeds=2->{Count()} newCrops={created.Length} stored={StoredCount()}");
+                if (pov) Check(StoredCount() == 0, "The chest still contains the planted seed");
                 int expected = cancel ? 0 : singleForage ? 1 : 2;
                 Check(batch.GetValue(null) == null && Count() == 2 - expected &&
                     created.Select(p => State(p).m_uid).Distinct().Count() == expected,
