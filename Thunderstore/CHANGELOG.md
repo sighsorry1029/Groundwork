@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.6
+
+Update Groundwork on the server and all clients.
+
+### Path of Valheiman
+
+- Tight Beds now lets you plant closer together on Groundwork's grid. At default settings, carrots and Magecaps both use 0.5 m spacing instead of 1 m. You can use the G grid before unlocking Broad Sowing. Mass planting uses the same spacing.
+- Added `UsePoVTightBeds` under `99 - Compatibility`. This server setting defaults to on. Turn it off to keep Groundwork's usual spacing. Vines, plants that need support and forage from `cultivation.yml` keep their usual spacing either way.
+- If spacing changes while CraftFrom is fetching materials, Groundwork cancels the remaining placements.
+
 ## 1.2.5
 
 ### Path of Valheiman

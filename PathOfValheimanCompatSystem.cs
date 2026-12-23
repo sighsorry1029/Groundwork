@@ -23,6 +23,7 @@ internal static class PathOfValheimanCompatSystem
     internal static Player? ReplantPlayer { get; private set; }
     private static Func<bool>? _massPlantAllowed;
     private static Func<string, bool>? _hasPovStat;
+    private static Func<bool, float>? _tightBeds;
     private static Func<float>? _toolArea;
     private static bool _areaWarningLogged;
     private static Func<string, float>? _povTunable;
@@ -48,6 +49,7 @@ internal static class PathOfValheimanCompatSystem
         try
         {
             Install(harmony, assembly);
+            TryBindTightBeds(assembly, logWarning);
             TryInstallSeedDrops(harmony, assembly, logWarning);
             TryInstallToolArea(harmony, assembly, logWarning);
             logInfo($"Path of Valheiman {version} compatibility active after callback checks: shared planting/harvesting, growth and hive calculations coordinated; " +
@@ -181,6 +183,7 @@ internal static class PathOfValheimanCompatSystem
         ReplantPlayer = null;
         _massPlantAllowed = null;
         _hasPovStat = null;
+        _tightBeds = null;
         _toolArea = null;
         _areaWarningLogged = false;
         _povTunable = null;
@@ -204,6 +207,75 @@ internal static class PathOfValheimanCompatSystem
     internal static bool UsesMassPlantingNodes => IsActive && _hasPovStat != null;
     internal static bool MassPlantingUnlocked => UsesMassPlantingNodes &&
         (GroundworkPlugin.Compatibility.RequirePoVBroadSowing?.Value == false || _hasPovStat!("MassPlant"));
+
+    // PoV owns the planter's stamp and the later NoSpace recheck. Never shrink a
+    // bed on the strength of a talent alone if either half is missing.
+    private static void TryBindTightBeds(Assembly assembly, Action<string> warn)
+    {
+        if (!UsesMassPlantingNodes) return;
+        try
+        {
+            var farming = assembly.GetType("PassiveTree.Farming", true)!;
+            var share = AccessTools.DeclaredPropertyGetter(farming, "CrowdShare");
+            if (share == null) return;
+            var readShare = (Func<float>)share.CreateDelegate(typeof(Func<float>));
+            var stamp = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree.Farming+Piece_SetCreator", true),
+                "Postfix", [typeof(Piece), typeof(long)]);
+            var health = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree.Farming+Plant_UpdateHealth", true),
+                "Postfix", [typeof(Plant)]);
+            var room = AccessTools.DeclaredMethod(farming, "Room", [typeof(Plant), typeof(Vector3), typeof(float)]);
+            var creator = AccessTools.DeclaredMethod(typeof(Piece), nameof(Piece.SetCreator));
+            var update = AccessTools.DeclaredMethod(typeof(Plant), nameof(Plant.UpdateHealth), [typeof(double)]);
+            var creditStamp = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree.Credit", true), "Stamp");
+            var write = PatchProcessor.GetCurrentInstructions(stamp);
+            var check = PatchProcessor.GetCurrentInstructions(health);
+            static bool Crowd(CodeInstruction c) => c.opcode == OpCodes.Ldstr && Equals(c.operand, "crowd");
+            if (!write.Any(Crowd) || !write.Any(c => c.Calls(creditStamp)) ||
+                !check.Any(Crowd) || !check.Any(c => c.Calls(_creditBonus!.Method)) ||
+                !check.Any(c => c.Calls(share)) || !check.Any(c => c.Calls(room)))
+                throw new InvalidOperationException("Unrecognized PoV crowd stamp or growth check.");
+
+            static bool Installed(MethodInfo target, MethodInfo hook) =>
+                Harmony.GetPatchInfo(target)?.Postfixes.Count(p => p.owner == PluginGuid && p.PatchMethod == hook) == 1;
+            bool Ready() => Installed(creator, stamp) && Installed(update, health);
+            bool ready = Ready();
+            bool warned = false;
+            float Share(bool verifyHooks)
+            {
+                // Recheck registrations at placement, never per preview slot. The
+                // current character and the host's tuning may change at any time.
+                if (!_hasPovStat!("PlantCrowding")) return 1f;
+                if (verifyHooks) ready = Ready();
+                if (!ready && verifyHooks && !warned)
+                {
+                    warned = true;
+                    warn("PoV Tight Beds needs both planting and growth hooks. Using normal spacing.");
+                }
+                float value = ready ? readShare() : 1f;
+                return value > 0f && value < 1f ? value : 1f;
+            }
+            _tightBeds = verifyHooks =>
+            {
+                try { return Share(verifyHooks); }
+                catch (Exception e)
+                {
+                    _tightBeds = null;
+                    warn($"PoV Tight Beds disabled, using normal spacing: {e.GetBaseException().Message}");
+                    return 1f;
+                }
+            };
+        }
+        catch (Exception e)
+        {
+            warn($"PoV Tight Beds unavailable, using normal spacing: {e.GetBaseException().Message}");
+        }
+    }
+
+    internal static float TightBedsShare(bool verifyHooks) =>
+        _tightBeds != null && GroundworkPlugin.Compatibility.UsePoVTightBeds?.Value == true ? _tightBeds(verifyHooks) : 1f;
+
+    internal static bool HasTightBedsCredit(Plant plant) =>
+        _creditBonus != null && _creditBonus(GameAccess.PlantView(plant), "crowd") > 0f;
 
     // Only replace PoV's terrain substitution where Groundwork will apply the brush.
     // Its terrain registration, pickaxe attack and direct PlacePiece calls stay native.

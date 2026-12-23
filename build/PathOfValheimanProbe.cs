@@ -26,6 +26,7 @@ internal static class PathOfValheimanProbe
             (int)a.ConstructorArguments[1].Value == 2), "PoV is an ordered soft dependency");
         assert(!(bool)compat.GetProperty("OwnsRangeHarvest", Static).GetValue(null), "PoV absent: no range takeover");
         assert(!(bool)compat.GetProperty("UsesMassPlantingNodes", Static).GetValue(null), "PoV absent: Farming planting progression");
+        assert((float)Call("TightBedsShare", true) == 1f, "PoV absent: ordinary grid spacing");
         assert((bool)compat.GetProperty("CultivationEnabled", Static).GetValue(null), "PoV absent: YAML planting stays enabled");
         VerifyPlantingProgression(mod, null, assert);
         foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
@@ -131,6 +132,26 @@ internal static class PathOfValheimanProbe
             assert(warnings.Count == 0 && messages.Any(m => m.Contains("compatibility active")),
                 "Matching callbacks do not warn just because version metadata differs");
             bool hasStatsApi = pov.GetType("Valheiman.Api.Stats") != null;
+            if (hasStatsApi && Pov("Farming", "get_CrowdShare") != null)
+            {
+                compatibility.GetField("UsePoVTightBeds", Static).SetValue(null,
+                    config.Bind("99 - Compatibility", "UsePoVTightBeds", true));
+                var stats = compat.GetField("_hasPovStat", Static);
+                var original = stats.GetValue(null);
+                try
+                {
+                    stats.SetValue(null, (Func<string, bool>)(name => name == "PlantCrowding"));
+                    povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Piece_SetCreator", true)).Patch();
+                    assert((float)Call("TightBedsShare", true) == 1f && warnings.Count == 1 &&
+                        warnings[0].Contains("Tight Beds") && Active(), "Missing growth relief disables dense spacing alone");
+                    povPatches.CreateClassProcessor(pov.GetType("PassiveTree.Farming+Plant_UpdateHealth", true)).Patch();
+                    assert((float)Call("TightBedsShare", true) == 0.5f && (float)Call("TightBedsShare", false) == 0.5f,
+                        "Both PoV hooks restore Tight Beds at placement and on subsequent previews");
+                    stats.SetValue(null, (Func<string, bool>)(_ => false));
+                    assert((float)Call("TightBedsShare", false) == 1f, "Refunding Tight Beds immediately restores normal spacing");
+                }
+                finally { stats.SetValue(null, original); }
+            }
             assert(harmony.GetPatchedMethods().Count() == (hasStatsApi ? 14 : 13) + (soil == null ? 0 : 1),
                 "PoV coordination, cultivation and optional planting and soil gates installed");
             assert((bool)compat.GetProperty("UsesMassPlantingNodes", Static).GetValue(null) == hasStatsApi,

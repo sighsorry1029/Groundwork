@@ -113,7 +113,8 @@ internal static class MassPlantingSystem
     }
 
     private sealed class SharedPlantingBatch(Player player, Piece piece, Plant? plant, ItemDrop.ItemData tool,
-        GameObject ghost, Vector3 position, Quaternion rotation, int selectedCount, string[] names, int[] amounts)
+        GameObject ghost, Vector3 position, Quaternion rotation, int selectedCount, string[] names, int[] amounts,
+        (float Step, float TightRadius) spacing)
     {
         internal readonly Player Player = player;
         internal readonly Piece Piece = piece;
@@ -125,6 +126,7 @@ internal static class MassPlantingSystem
         internal readonly Vector3 PlayerPosition = player.transform.position;
         // Zero means mass planting is off, even though the request places one instance.
         internal readonly int SelectedCount = selectedCount;
+        internal readonly (float Step, float TightRadius) Spacing = spacing;
         internal readonly bool GridMode = _gridPlantingMode;
         internal readonly bool GridRotated = _gridPlantGroupRotated;
         internal readonly Vector3 GroupRight = _activePlantGroupRight;
@@ -301,10 +303,10 @@ internal static class MassPlantingSystem
 
         Vector3 basePosition = ghost.transform.position;
         Quaternion rotation = ghost.transform.rotation;
-        float spacing = ResolveSpacing(piece, plant);
+        var spacing = ResolveSpacing(player, piece, plant, verifyHooks: true);
         if (wantsGridSnap)
         {
-            basePosition = SnapToGrid(basePosition, spacing);
+            basePosition = SnapToGrid(basePosition, spacing.Step);
             ghost.transform.position = basePosition;
         }
 
@@ -318,11 +320,11 @@ internal static class MassPlantingSystem
         }
 
         GetPlantingGroupAxes(player, ghost, wantsGridSnap, out Vector3 right, out Vector3 forward);
-        BuildPlantSlots(wantedCount, spacing, wantsGridSnap, player.transform.position - basePosition, right, forward);
+        BuildPlantSlots(wantedCount, spacing.Step, wantsGridSnap, player.transform.position - basePosition, right, forward);
         if (UsesSharedMaterials(player, piece))
         {
             BeginSharedPlanting(player, piece, plant, ghost, basePosition, rotation, currentPlantCount, placeLimit,
-                wantsMassPlant, right, forward);
+                wantsMassPlant, right, forward, spacing);
             // Player.Update must not perform its normal first-placement payment:
             // CFC settles materials and this batch settles every other cost.
             result = false;
@@ -351,8 +353,8 @@ internal static class MassPlantingSystem
                     position.y = groundHeight;
                 }
 
-                PlacementFailure failure = HasReservedPlantSpace(piece, plant, position, ReservedPlantPositions)
-                    ? ValidatePlantPosition(player, piece, plant, position)
+                PlacementFailure failure = HasReservedPlantSpace(piece, plant, position, ReservedPlantPositions, spacing.TightRadius)
+                    ? ValidatePlantPosition(player, piece, plant, position, spacing.TightRadius)
                     : PlacementFailure.MoreSpace;
                 if (failure != PlacementFailure.None)
                 {
@@ -460,7 +462,7 @@ internal static class MassPlantingSystem
 
     private static void BeginSharedPlanting(Player player, Piece piece, Plant? plant, GameObject ghost,
         Vector3 basePosition, Quaternion rotation, int selectedCount, int placeLimit, bool randomize,
-        Vector3 right, Vector3 forward)
+        Vector3 right, Vector3 forward, (float Step, float TightRadius) spacing)
     {
         ItemDrop.ItemData? tool = GameAccess.RightItem(player);
         if (tool == null || !CraftFromCompatSystem.TryCosts(piece, out string[] names, out int[] amounts))
@@ -468,7 +470,7 @@ internal static class MassPlantingSystem
             PlantSlots.Clear();
             return;
         }
-        var batch = new SharedPlantingBatch(player, piece, plant, tool, ghost, basePosition, rotation, selectedCount, names, amounts);
+        var batch = new SharedPlantingBatch(player, piece, plant, tool, ghost, basePosition, rotation, selectedCount, names, amounts, spacing);
         PlacementFailure firstFailure = PlacementFailure.None;
         try
         {
@@ -479,8 +481,8 @@ internal static class MassPlantingSystem
                 PlantSlot slot = PlantSlots[i];
                 Vector3 position = basePosition + right * slot.Offset.x + forward * slot.Offset.z;
                 if (ZoneSystem.instance != null && ZoneSystem.instance.GetGroundHeight(position, out float height)) position.y = height;
-                PlacementFailure failure = HasReservedPlantSpace(piece, plant, position, ReservedPlantPositions)
-                    ? ValidatePlantPosition(player, piece, plant, position) : PlacementFailure.MoreSpace;
+                PlacementFailure failure = HasReservedPlantSpace(piece, plant, position, ReservedPlantPositions, spacing.TightRadius)
+                    ? ValidatePlantPosition(player, piece, plant, position, spacing.TightRadius) : PlacementFailure.MoreSpace;
                 if (failure != PlacementFailure.None)
                 {
                     if (firstFailure == PlacementFailure.None) firstFailure = failure;
@@ -540,6 +542,7 @@ internal static class MassPlantingSystem
             !HasBatchPreview(batch, player) || !HasBatchAim(batch) ||
             player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) ||
             CultivationSystem.BlocksPlacement(piece) || GetCurrentPlantCount(player, piece) != batch.SelectedCount ||
+            ResolveSpacing(player, piece, batch.Plant) != batch.Spacing ||
             _gridPlantingMode != batch.GridMode || (batch.GridMode && batch.GridRotated != _gridPlantGroupRotated) ||
             _activePlantGroupRight != batch.GroupRight || _activePlantGroupForward != batch.GroupForward ||
             (player.transform.position - batch.PlayerPosition).sqrMagnitude > 0.01f ||
@@ -558,7 +561,9 @@ internal static class MassPlantingSystem
             throw new InvalidOperationException("Planting context changed while waiting for materials.");
         (Vector3 position, Quaternion rotation) = batch.Targets[index];
         Physics.SyncTransforms();
-        PlacementFailure failure = ValidatePlantPosition(batch.Player, batch.Piece, batch.Plant, position);
+        if (batch.Spacing.TightRadius > 0f && ResolveSpacing(batch.Player, batch.Piece, batch.Plant, verifyHooks: true) != batch.Spacing)
+            throw new InvalidOperationException("Tight Beds changed while waiting for materials.");
+        PlacementFailure failure = ValidatePlantPosition(batch.Player, batch.Piece, batch.Plant, position, batch.Spacing.TightRadius);
         if (failure != PlacementFailure.None) throw new InvalidOperationException("Planting target is no longer valid: " + failure);
         var pending = new PendingPlantPlacement(batch.Plant != null ? batch.Plant.m_name : Utils.GetPrefabName(batch.Piece.gameObject),
             batch.Plant == null, position, rotation);
@@ -708,7 +713,7 @@ internal static class MassPlantingSystem
             return;
         }
 
-        ghost.transform.position = SnapToGrid(ghost.transform.position, ResolveSpacing(pieceCandidate!, plant));
+        ghost.transform.position = SnapToGrid(ghost.transform.position, ResolveSpacing(player, pieceCandidate!, plant).Step);
     }
 
     internal static void UpdatePlacementPreview(Player player)
@@ -730,24 +735,24 @@ internal static class MassPlantingSystem
             return;
         }
 
+        var spacing = ResolveSpacing(player, piece, plant);
         if (currentPlantCount <= 1)
         {
-            UpdateSinglePlantPreview(player, piece, plant, ghost);
+            UpdateSinglePlantPreview(player, piece, plant, ghost, spacing.TightRadius);
             return;
         }
 
         Vector3 basePosition = ghost.transform.position;
         Quaternion rotation = ghost.transform.rotation;
-        float spacing = ResolveSpacing(piece, plant);
         if (_gridPlantingMode)
         {
-            basePosition = SnapToGrid(basePosition, spacing);
+            basePosition = SnapToGrid(basePosition, spacing.Step);
         }
 
         int wantedCount = currentPlantCount;
         PlacementCapacity capacity = ResolvePlacementCapacity(player, piece, wantedCount, forceResourceRefresh: false);
         GetPlantingGroupAxes(player, ghost, _gridPlantingMode, out Vector3 right, out Vector3 forward);
-        BuildPlantSlots(wantedCount, spacing, _gridPlantingMode, player.transform.position - basePosition, right, forward);
+        BuildPlantSlots(wantedCount, spacing.Step, _gridPlantingMode, player.transform.position - basePosition, right, forward);
 
         EnsurePreviewGhosts(ghost, wantedCount);
         if (PreviewGhosts.Count == 0)
@@ -785,8 +790,8 @@ internal static class MassPlantingSystem
                 preview.SetPositionAndRotation(position, plantRotation);
                 bool invalid =
                     i >= capacity.Count ||
-                    !HasReservedPlantSpace(piece, plant, position, PreviewReservedPlantPositions) ||
-                    ValidatePlantPosition(player, piece, plant, position) != PlacementFailure.None;
+                    !HasReservedPlantSpace(piece, plant, position, PreviewReservedPlantPositions, spacing.TightRadius) ||
+                    ValidatePlantPosition(player, piece, plant, position, spacing.TightRadius) != PlacementFailure.None;
                 preview.SetInvalid(invalid);
                 if (!invalid)
                 {
@@ -800,7 +805,7 @@ internal static class MassPlantingSystem
         }
     }
 
-    private static void UpdateSinglePlantPreview(Player player, Piece piece, Plant? plant, GameObject ghost)
+    private static void UpdateSinglePlantPreview(Player player, Piece piece, Plant? plant, GameObject ghost, float tightRadius)
     {
         foreach (PlantPreviewGhost preview in PreviewGhosts)
         {
@@ -817,7 +822,7 @@ internal static class MassPlantingSystem
         }
 
         bool invalid = player.GetPlacementStatus() != Player.PlacementStatus.Valid ||
-                       ValidatePlantPosition(player, piece, plant, position) != PlacementFailure.None;
+                       ValidatePlantPosition(player, piece, plant, position, tightRadius) != PlacementFailure.None;
         SetOriginalGhostInvalid(ghost, invalid);
     }
 
@@ -1586,12 +1591,14 @@ internal static class MassPlantingSystem
         return distance != 0 ? distance : a.Index.CompareTo(b.Index);
     }
 
-    private static float ResolveSpacing(Piece piece, Plant? plant)
+    // Resolve once per layout. Zero TightRadius keeps the normal collision rules.
+    private static (float Step, float TightRadius) ResolveSpacing(Player player, Piece piece, Plant? plant, bool verifyHooks = false)
     {
+        float factor = GroundworkToolsDomain.MassPlantSpacingFactor;
         if (plant == null)
         {
             CultivationSystem.TryGetPlanting(piece, out float spacing);
-            return Mathf.Max(0.25f, spacing * GroundworkToolsDomain.MassPlantSpacingFactor);
+            return (Mathf.Max(0.25f, spacing * factor), 0f);
         }
 
         float baseSpacing = Mathf.Max(0.5f, plant.m_growRadius * 2f);
@@ -1606,7 +1613,20 @@ internal static class MassPlantingSystem
             baseSpacing = 1f;
         }
 
-        return Mathf.Max(0.25f, baseSpacing * GroundworkToolsDomain.MassPlantSpacingFactor);
+        // Scale Groundwork's grid (including Magecap's 1 m override). PoV's
+        // growth check still uses the actual plant radius, not the grid step.
+        float tightRadius = 0f;
+        if (plant.m_growRadius > 0f && plant.m_growRadiusVines <= 0f && plant.m_attachDistance <= 0f &&
+            player == Player.m_localPlayer && plant.gameObject == piece.gameObject)
+        {
+            float share = PathOfValheimanCompatSystem.TightBedsShare(verifyHooks);
+            if (share < 1f)
+            {
+                tightRadius = Mathf.Max(0.1f, plant.m_growRadius * share);
+                baseSpacing *= share;
+            }
+        }
+        return (Mathf.Max(Mathf.Max(0.25f, tightRadius), baseSpacing * factor), tightRadius);
     }
 
     private static Vector3 SnapToGrid(Vector3 position, float spacing)
@@ -2012,7 +2032,7 @@ internal static class MassPlantingSystem
         return GameAccess.PlaceDurability(player, item) * Game.m_durabilityRate;
     }
 
-    private static PlacementFailure ValidatePlantPosition(Player player, Piece piece, Plant? plant, Vector3 position)
+    private static PlacementFailure ValidatePlantPosition(Player player, Piece piece, Plant? plant, Vector3 position, float tightRadius)
     {
         if (Location.IsInsideNoBuildLocation(position))
         {
@@ -2076,7 +2096,7 @@ internal static class MassPlantingSystem
             return PlacementFailure.Invalid;
         }
 
-        return HasPlantSpace(player, piece, plant, position) ? PlacementFailure.None : PlacementFailure.MoreSpace;
+        return HasPlantSpace(player, piece, plant, position, tightRadius) ? PlacementFailure.None : PlacementFailure.MoreSpace;
     }
 
     private static bool IsInvalidVegetationGround(Heightmap? heightmap, Vector3 position)
@@ -2091,7 +2111,7 @@ internal static class MassPlantingSystem
         return biome == Heightmap.Biome.AshLands ? vegetationMask > 0.1f : vegetationMask < 0.25f;
     }
 
-    private static bool HasPlantSpace(Player player, Piece piece, Plant? plant, Vector3 position)
+    private static bool HasPlantSpace(Player player, Piece piece, Plant? plant, Vector3 position, float tightRadius)
     {
         GameObject? placementGhost = GameAccess.PlacementGhost(player);
         float radius = plant != null ? plant.m_growRadius : GetPickableMinimumSpacing(piece);
@@ -2103,7 +2123,7 @@ internal static class MassPlantingSystem
             plant != null ? QueryTriggerInteraction.UseGlobal : QueryTriggerInteraction.Collide);
 
         // A saturated result cannot establish that every blocker was checked.
-        if (plant == null && count == SpaceHits.Length)
+        if ((plant == null || tightRadius > 0f) && count == SpaceHits.Length)
         {
             return false;
         }
@@ -2128,6 +2148,23 @@ internal static class MassPlantingSystem
             }
 
             Plant? otherPlant = hit.GetComponentInParent<Plant>();
+            if (tightRadius > 0f)
+            {
+                // Keep the original query for walls, rocks and uncredited neighbours.
+                // PoV's Room allows overlapping crop colliders by horizontal centre.
+                Transform? neighbour = null;
+                if (otherPlant != null && PathOfValheimanCompatSystem.HasTightBedsCredit(otherPlant))
+                    neighbour = otherPlant.transform;
+                else if (otherPlant == null && hit.GetComponentInParent<Pickable>() is { } crop &&
+                         ScytheHarvestSystem.IsCultivatedPickable(crop))
+                    neighbour = crop.transform;
+                if (neighbour != null)
+                {
+                    Vector3 delta = neighbour.position - position;
+                    if (delta.x * delta.x + delta.z * delta.z < tightRadius * tightRadius - 0.0001f) return false;
+                    continue;
+                }
+            }
             if (otherPlant != null)
             {
                 if (otherPlant.GetStatus() == Plant.Status.Healthy)
@@ -2151,20 +2188,21 @@ internal static class MassPlantingSystem
         Piece piece,
         Plant? plant,
         Vector3 position,
-        List<Vector3> reservedPositions)
+        List<Vector3> reservedPositions, float tightRadius)
     {
         if (reservedPositions.Count == 0)
         {
             return true;
         }
 
-        float radius = plant != null ? Mathf.Max(0.05f, plant.m_growRadius) : GetPickableMinimumSpacing(piece);
+        float radius = tightRadius > 0f ? tightRadius :
+            plant != null ? Mathf.Max(0.05f, plant.m_growRadius) : GetPickableMinimumSpacing(piece);
         if (plant != null && plant.m_growRadiusVines > 0f)
         {
             radius = Mathf.Max(radius, plant.m_growRadiusVines);
         }
 
-        float radiusSqr = radius * radius - (plant == null ? 0.0001f : 0f);
+        float radiusSqr = radius * radius - (plant == null || tightRadius > 0f ? 0.0001f : 0f);
         foreach (Vector3 reservedPosition in reservedPositions)
         {
             float x = reservedPosition.x - position.x;

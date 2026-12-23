@@ -8,15 +8,24 @@ The cultivation integration was originally checked with PoV **5.1.0** and the Cu
 
 ## Server settings
 
-The three switches in `[99 - Compatibility]` default to `true`. ServerSync applies the server values to everyone. Each player uses their own PoV bonuses. Without PoV these settings have no effect.
+The four switches in `[99 - Compatibility]` default to `true`. ServerSync applies the server values to everyone. Each player uses their own PoV bonuses. Without PoV these settings have no effect.
 
 | Setting | On | Off |
 | --- | --- | --- |
 | `RequirePoVToolArea` | A Hoe or Cultivator terrain brush starts at the base radius within the YAML limits. Each 10% tool area bonus unlocks another quarter of the distance to the maximum. | The full YAML range is available. |
 | `RequirePoVBroadSowing` | Broad Sowing unlocks batches of up to 25. | Up to 25 plants are available without the node, even at Farming 0. |
+| `UsePoVTightBeds` | Tight Beds reduces grid and batch spacing for the player who unlocked it. | Groundwork keeps its usual spacing. PoV still handles crop growth. |
 | `RequirePoVCuttings` | The harvester needs Cuttings for Groundwork seed and spore drops. | Groundwork rolls for drops without the node. A zero PoV Cuttings chance still disables them. |
 
 With a 2 m base and a 5 m maximum, the brush stays at 2 m without a bonus. The selectable maximum rises to 2.75, 3.5, 4.25 and 5 m as the bonus increases. Groundwork controls the radius and material cost on managed placements with either setting. PoV keeps its normal terrain variants for other operations, including pickaxe attacks. CraftFrom retains its separate chest access rules.
+
+## Tight Beds
+
+Tight Beds works on the **G** grid even before you unlock Broad Sowing. Once you can plant in batches, **Left Alt + scroll** uses the same spacing. With the default settings, carrots and Magecap both go from 1 m to 0.5 m. A 2 m grid becomes 1 m.
+
+Groundwork applies PoV's `crowding.spacing` to the usual grid and applies `Mass Plant Spacing Factor` once. The step cannot fall below the reduced growth radius or 0.25 m. Vines, plants that need a support and `cultivation.yml` forage keep their usual spacing.
+
+PoV records the planter's bonus on each new crop and checks its growth. Existing healthy plants without that bonus, rocks and walls can still block placement. If PoV's planting or growth hook is unavailable, Groundwork uses normal spacing. Changing the setting never moves existing plants.
 
 ## Wild sowing and YAML planting
 

@@ -51,9 +51,112 @@ public static partial class NativePlantingProbe
             Check(Max() == 25, "Bypass did not unlock 25");
             gate.Value = true;
             Check(Max() == 0, "Restoring the Broad Sowing requirement left a stale unlock");
+            var tight = Setting("UsePoVTightBeds");
+            var resolve = mass.GetMethod("ResolveSpacing", Static);
+            (float Step, float Radius) Spacing(Piece which) => ((float, float))resolve.Invoke(null,
+                new object[] { Player, which, which.GetComponent<Plant>(), true });
+            var mage = ZNetScene.instance.GetPrefab("sapling_magecap").GetComponent<Piece>();
+            var bush = ZNetScene.instance.GetPrefab("RaspberryBush").GetComponent<Piece>();
+            var normal = Spacing(piece);
+            var forage = Spacing(bush);
+            Check(tight.Value && normal == (1f, 0f) && Spacing(mage) == (1f, 0f), "Unexpected locked spacing");
+            Grant("PlantCrowding");
+            log($"GW_POV Tight Beds carrot={Spacing(piece)} magecap={Spacing(mage)} raspberry={Spacing(bush)}");
+            Check(Max() == 0 && Spacing(piece).Step == 0.5f && Spacing(mage).Step == 0.5f && Spacing(bush) == forage,
+                "Tight Beds should affect crops independently of Broad Sowing and leave YAML forage unchanged");
+            tight.Value = false;
+            Check(Spacing(piece) == normal, "Disabling Tight Beds retained dense spacing");
+            tight.Value = true;
+            var tune = AccessTools.DeclaredMethod(Pov("Tunables"), "TestSet");
+            try
+            {
+                tune.Invoke(null, new object[] { "crowding.spacing", 0.75f });
+                Check(Spacing(piece).Step == 0.75f && Spacing(mage).Step == 0.75f, "Live tuning broke matching row spacing");
+            }
+            finally { tune.Invoke(null, new object[] { "crowding.spacing", null }); }
             Grant("MassPlant");
             Check(Max() == 25 && !(bool)AccessTools.PropertyGetter(Pov("MassPlant"), "Allowed").Invoke(null, null),
                 "Broad Sowing did not unlock only Groundwork");
+        }
+
+        private static Vector3 FindBed(Heightmap.Biome biome)
+        {
+            // World seeds vary. Use dry ground away from a heightmap biome boundary.
+            var world = WorldGenerator.instance;
+            int start = biome == Heightmap.Biome.Mistlands ? 6208 : 128;
+            return Enumerable.Range(0, 4096).Select(i => new Vector3(start + (i % 32) * 64, 0, (i / 32 - 64) * 64))
+                .First(p => world.GetBiome(p) == biome && world.GetHeight(p) > 40f &&
+                    world.GetBiome(p + new Vector3(-32, 0, -32)) == biome && world.GetBiome(p + new Vector3(32, 0, -32)) == biome &&
+                    world.GetBiome(p + new Vector3(-32, 0, 32)) == biome && world.GetBiome(p + new Vector3(32, 0, 32)) == biome &&
+                    Mathf.Abs(world.GetHeight(p + Vector3.right * 4) - world.GetHeight(p)) < 2f);
+        }
+
+        private IEnumerator CheckMagecapBed()
+        {
+            var origin = PrepareBed(FindBed(Heightmap.Biome.Mistlands));
+            Player.transform.position = origin;
+            AccessTools.Field(typeof(Player), "m_stamina").SetValue(Player, 200f);
+            piece = ZNetScene.instance.GetPrefab("sapling_magecap").GetComponent<Piece>();
+            input = piece.m_resources.Single().m_resItem;
+            Add(Bag, 10);
+            Invalidate();
+            Check(Player.SetSelectedPiece(piece), "Cannot select Magecap");
+            AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
+            mass.GetMethod("EnsureActivePlantSelection", Static).Invoke(null, new object[] { Player, piece });
+            var grid = mass.GetField("_gridPlantingMode", Static);
+            var previous = grid.GetValue(null);
+            grid.SetValue(null, true);
+            try
+            {
+                TerrainGhost(Player);
+                var ghost = (GameObject)AccessTools.Field(typeof(Player), "m_placementGhost").GetValue(Player);
+                ghost.transform.position += Vector3.right * 0.4f;
+                mass.GetMethod("TrySnapPlacementGhost", Static).Invoke(null, new object[] { Player });
+                Check(ghost.transform.position.x == origin.x + 2.5f, "Single Magecap did not snap to the half-metre grid");
+                mass.GetField("_selectedPlantCount", Static).SetValue(null, 10);
+                Player.TryPlacePiece(piece);
+                var batch = mass.GetField("_sharedPlantingBatch", Static);
+                var pending = new[] { batch.GetValue(null) };
+                var valid = mass.GetMethod("ValidateSharedPlanting", Static);
+                Check(pending[0] != null && (bool)valid.Invoke(null, pending), "No pending Magecap payment");
+                var tight = Setting("UsePoVTightBeds");
+                try
+                {
+                    tight.Value = false;
+                    Check(!(bool)valid.Invoke(null, pending), "Pending CraftFrom request ignored the spacing change");
+                }
+                finally { tight.Value = true; }
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (batch.GetValue(null) != null && Time.realtimeSinceStartup < deadline) yield return null;
+                var crops = Resources.FindObjectsOfTypeAll<Plant>().Where(p => Utils.GetPrefabName(p.gameObject) == piece.name &&
+                    Vector3.Distance(p.transform.position, origin) < 10f && p.GetComponent<ZNetView>() is ZNetView view && view.IsValid())
+                    .Select(p => p.gameObject).ToArray();
+                spawned.AddRange(crops);
+                log($"GW_POV Tight Beds Mistlands magecaps={crops.Length} left={Count()}");
+                Check(crops.Length == 10 && Count() == 0, "Magecap 2x5 bed was incomplete");
+                Check(crops.Select(p => p.transform.position.x).Distinct().Count() == 5 &&
+                    crops.Select(p => p.transform.position.z).Distinct().Count() == 2, "Expected two rows of five Magecaps");
+                CheckTightBedsCrops(crops);
+            }
+            finally { grid.SetValue(null, previous); }
+        }
+
+        private void CheckTightBedsCrops(GameObject[] crops)
+        {
+            Physics.SyncTransforms();
+            Vector2 Point(GameObject obj) => new(obj.transform.position.x, obj.transform.position.z);
+            var distances = crops.Select(a => crops.Where(b => b != a).Min(b => Vector2.Distance(Point(a), Point(b)))).ToArray();
+            log($"GW_POV Tight Beds {piece.name} nearest={distances.Min()}..{distances.Max()}");
+            Check(distances.All(d => Mathf.Abs(d - 0.5f) < 0.001f), "CraftFrom spacing differs from the unlocked grid");
+            foreach (var obj in crops)
+            {
+                var crop = obj.GetComponent<Plant>();
+                float crowd = (float)AccessTools.DeclaredMethod(Pov("Credit"), "Bonus").Invoke(null,
+                    new object[] { obj.GetComponent<ZNetView>(), "crowd" });
+                crop.UpdateHealth(20d);
+                Check(crowd > 0 && crop.GetStatus() == Plant.Status.Healthy,
+                    $"Crowding credit={crowd} status={crop.GetStatus()}");
+            }
         }
 
         private int StoredCount()

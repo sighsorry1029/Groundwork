@@ -417,6 +417,21 @@ public static partial class NativePlantingProbe
             return false;
         }
 
+        private Vector3 PrepareBed(Vector3 site)
+        {
+            var map = Heightmap.FindHeightmap(site);
+            if (!map) map = Spawn(ZoneSystem.instance.m_zonePrefab, ZoneSystem.GetZonePos(ZoneSystem.GetZone(site))).GetComponentInChildren<Heightmap>();
+            map.Poke(0, true);
+            var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
+            if (!compiler) { compiler = map.GetAndCreateTerrainCompiler(); spawned.Add(compiler.gameObject); }
+            var till = new TerrainOp.Settings { m_paintCleared = true, m_paintType = TerrainModifier.PaintType.Cultivate,
+                m_paintRadius = 8f, m_paintStrength = 1f };
+            AccessTools.DeclaredMethod(typeof(TerrainComp), "DoOperation").Invoke(compiler, new object[] { site, Vector3.zero, till });
+            map.Poke(0, true);
+            Check(ZoneSystem.instance.GetGroundHeight(site, out float height), "No ground for the mass planting fixture");
+            return new Vector3(site.x, height, site.z);
+        }
+
         internal IEnumerator SharedPlantingPreview(bool cancel, bool singleForage = false, bool pov = false)
         {
             // Let destruction of the previous fixture's colliders finish before the next click.
@@ -429,17 +444,7 @@ public static partial class NativePlantingProbe
                 site = Enumerable.Range(0, 100).Select(i => start + new Vector3(i % 10, 0, i / 10) * 64f)
                     .First(p => WorldGenerator.instance.GetHeight(p + Vector3.right * 2f) > 40f);
             }
-            var map = Heightmap.FindHeightmap(site);
-            if (!map) map = Spawn(ZoneSystem.instance.m_zonePrefab, ZoneSystem.GetZonePos(ZoneSystem.GetZone(site))).GetComponentInChildren<Heightmap>();
-            map.Poke(0, true);
-            var compiler = TerrainComp.FindTerrainCompiler(map.transform.position);
-            if (!compiler) { compiler = map.GetAndCreateTerrainCompiler(); spawned.Add(compiler.gameObject); }
-            var till = new TerrainOp.Settings { m_paintCleared = true, m_paintType = TerrainModifier.PaintType.Cultivate,
-                m_paintRadius = 8f, m_paintStrength = 1f };
-            AccessTools.DeclaredMethod(typeof(TerrainComp), "DoOperation").Invoke(compiler, new object[] { site, Vector3.zero, till });
-            map.Poke(0, true);
-            Check(ZoneSystem.instance.GetGroundHeight(site, out float height), "No ground for the mass planting fixture");
-            var origin = new Vector3(site.x, height, site.z);
+            var origin = PrepareBed(pov ? FindBed(Heightmap.Biome.Meadows) : site);
             Player.enabled = false; // Hold the headless player's aim still while CraftFrom processes the request.
             Player.transform.position = origin;
             piece = ZNetScene.instance.GetPrefab(singleForage ? "BlueberryBush" : "sapling_carrot").GetComponent<Piece>();
@@ -512,8 +517,10 @@ public static partial class NativePlantingProbe
                 Check(batch.GetValue(null) == null && Count() == 2 - expected &&
                     created.Select(p => State(p).m_uid).Distinct().Count() == expected,
                     $"Unexpected planting outcome: {Count()} seeds left and {created.Length} new crops");
+                if (pov) CheckTightBedsCrops(created);
                 if (!cancel) Check(!ReferenceEquals(original, ghostField.GetValue(Player)),
                     "The deferred inventory preview was never refreshed");
+                if (pov) yield return CheckMagecapBed();
             }
             finally
             {
